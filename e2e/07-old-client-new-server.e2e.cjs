@@ -23,11 +23,11 @@ module.exports = {
     await old.page.goto(`${oldServer.url}/`);
     const servedApp = await old.page.evaluate(() => fetch('/app.js').then(response => response.text()));
     assert.ok(!servedApp.includes('createStore'), 'overlayet skal servere den gamle klient');
-    await helpers.waitForTotal(old.page, expected.total);
+    await helpers.legacy.waitForTotal(old.page, expected.total);
     await helpers.waitForSynced(old.page);
     const title = 'Gammel klient-bog';
-    await helpers.addBook(old.page, { reader: 'marie', title, pages: 75 });
-    await helpers.waitForTotal(old.page, expected.total + 75);
+    await helpers.legacy.addBook(old.page, { reader: 'marie', title, pages: 75 });
+    await helpers.legacy.waitForTotal(old.page, expected.total + 75);
     await helpers.waitUntil(() => helpers.serverOperations(oldServer).some(op => op.book?.title === title), 'den gamle klients bog skal nå serveren');
     await helpers.waitForSynced(old.page);
     old.assertNoErrors();

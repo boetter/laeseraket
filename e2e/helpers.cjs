@@ -50,9 +50,11 @@ function serverOperations(server) {
 /**
  * Ny browser-kontekst, hvor hver konsolfejl og pageerror registreres.
  * allow: regulære udtryk for fejl, som scenariet selv fremprovokerer (fx en 422 eller offline).
+ * serviceWorkers: 'allow' i de scenarier, der handler om offline-cachen; ellers er den slået fra,
+ * så hvert scenarie altid får filerne direkte fra sin egen server.
  */
-async function openPage(browser, { allow = [], viewport = { width: 1280, height: 900 }, reducedMotion = 'reduce' } = {}) {
-  const context = await browser.newContext({ serviceWorkers: 'block', locale: 'da-DK', viewport, reducedMotion });
+async function openPage(browser, { allow = [], viewport = { width: 1280, height: 900 }, reducedMotion = 'reduce', serviceWorkers = 'block' } = {}) {
+  const context = await browser.newContext({ serviceWorkers, locale: 'da-DK', viewport, reducedMotion });
   const page = await context.newPage();
   const errors = [];
   page.on('console', message => {
@@ -90,12 +92,14 @@ async function waitForText(page, selector, expected, timeout = 10_000) {
   }
 }
 
-const waitForTotal = (page, pages) => page.waitForFunction(
-  text => document.querySelector('#hero-total')?.textContent === text,
-  fmt(pages),
-  { timeout: 10_000 }
+// Forsidens store tæller. Tallet står i data-value, så snart ændringen er gemt — også mens cifrene ruller.
+const waitForTotal = (page, pages, timeout = 10_000) => page.waitForFunction(
+  value => document.querySelector('#hero-total')?.dataset.value === value,
+  String(pages),
+  { timeout }
 ).catch(async () => {
-  throw new Error(`tælleren nåede aldrig ${fmt(pages)} — den viser ${await page.textContent('#hero-total')}`);
+  const shown = await page.getAttribute('#hero-total', 'data-value').catch(() => '(findes ikke)');
+  throw new Error(`tælleren nåede aldrig ${fmt(pages)} — den viser ${shown}`);
 });
 
 async function waitForSynced(page, timeout = 10_000) {
@@ -115,20 +119,40 @@ async function waitUntil(check, message, timeout = 10_000) {
   throw new Error(`Timeout: ${message}`);
 }
 
+// "Ny bog læst?" på forsiden.
 async function addBook(page, { reader, title, pages }) {
-  await page.click(`.readers button.reader[data-reader="${reader}"]`);
-  await page.fill('#add-title', title);
-  await page.fill('#add-pages', String(pages));
-  await page.click('#add-form button.submit');
+  await page.click(`.add [data-value="${reader}"]`);
+  await page.fill('#add-form [name="title"]', title);
+  await page.fill('#add-form [name="pages"]', String(pages));
+  await page.click('.add__submit');
 }
 
+// Familiens fire kort på forsiden som tal: [{ reader, pages, books }].
 async function personCards(page) {
-  return page.$$eval('.card.person', cards => cards.map(card => ({
-    name: card.querySelector('.name').textContent,
-    pages: card.querySelector('.pages').textContent,
-    meta: card.querySelector('.meta').textContent
+  return page.$$eval('.person[data-reader]', cards => cards.map(card => ({
+    reader: card.dataset.reader,
+    pages: Number(card.querySelector('.person__pages').firstChild.textContent.replace(/\D/g, '')),
+    books: Number.parseInt(card.querySelector('.person__count').textContent, 10)
   })));
 }
+
+// Den frosne gamle klient (fixtures/v2-app) har sin egen brugerflade. Den bruges i de scenarier,
+// der viser, at gamle enheder stadig virker, og at en opgradering ikke mister noget.
+const legacy = {
+  waitForTotal: (page, pages) => page.waitForFunction(
+    text => document.querySelector('#hero-total')?.textContent === text,
+    fmt(pages),
+    { timeout: 10_000 }
+  ).catch(async () => {
+    throw new Error(`den gamle tæller nåede aldrig ${fmt(pages)} — den viser ${await page.textContent('#hero-total')}`);
+  }),
+  async addBook(page, { reader, title, pages }) {
+    await page.click(`.readers button.reader[data-reader="${reader}"]`);
+    await page.fill('#add-title', title);
+    await page.fill('#add-pages', String(pages));
+    await page.click('#add-form button.submit');
+  }
+};
 
 module.exports = {
   KEYS,
@@ -139,6 +163,7 @@ module.exports = {
   devPost,
   fmt,
   importEsm,
+  legacy,
   openPage,
   personCards,
   primeStorage,

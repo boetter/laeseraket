@@ -14,7 +14,7 @@ module.exports = {
     for (const width of [390, 360]) {
       const { context, page, assertNoErrors } = await tools.open(browser, { viewport: { width, height: 844 }, hasTouch: true });
       cleanup(context);
-      await page.goto(`${server.url}/next.html#stats`);
+      await page.goto(`${server.url}/#stats`);
       await helpers.waitForSynced(page);
       await page.waitForSelector('.stats-medals__card');
       const stats = await noSideScroll(page);

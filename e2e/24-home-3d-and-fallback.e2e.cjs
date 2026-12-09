@@ -25,7 +25,7 @@ module.exports = {
     // 1) Standard: 3D-scenen tegner et lærred i #journey.
     const a = await helpers.openPage(browser, { allow: ALLOW });
     cleanup(a.context);
-    await a.page.goto(`${server.url}/next.html`);
+    await a.page.goto(`${server.url}/`);
     await helpers.waitForSynced(a.page);
     await waitValue(a.page, expected.total);
     await a.page.waitForSelector('#journey canvas', { timeout: 20_000 });
@@ -46,7 +46,7 @@ module.exports = {
         return original.call(this, kind, ...rest);
       };
     });
-    await b.page.goto(`${server.url}/next.html`);
+    await b.page.goto(`${server.url}/`);
     await helpers.waitForSynced(b.page);
     await waitValue(b.page, expected.total);
     await b.page.waitForSelector('#journey .track-rocket', { timeout: 15_000 });

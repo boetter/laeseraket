@@ -6,7 +6,7 @@ import { EMOJIS } from '../config.js';
 import { readerStats } from '../derive.js';
 import { el, today } from './dom.js';
 import { cover, field, reactionPick, readerPick } from './kit.js';
-import { trashBook } from './sheets.js';
+import { undoAdd } from './sheets.js';
 import { canSubmit, chipFill, matchShelfTitle, readerName, shelfSuggestions } from './home-logic.js';
 
 const avatarsOf = state => Object.fromEntries(Object.entries(state.profiles || {}).map(([id, profile]) => [id, profile?.avatar || '']));
@@ -174,7 +174,7 @@ export function createAddCard(ctx, { afterAdd }) {
     const book = result.book;
     reset();
     afterAdd();
-    ctx.announce(`“${book.title}” er tilføjet.`, { action: { label: 'Fortryd', run: () => trashBook(ctx, book) } });
+    ctx.announce(`“${book.title}” er tilføjet.`, { action: { label: 'Fortryd', run: () => undoAdd(ctx, result) } });
   });
 
   later.addEventListener('click', () => {

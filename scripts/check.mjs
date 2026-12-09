@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ROOT_FILES = ['app.js', 'sw.js'];
+const ROOT_FILES = ['sw.js'];
 const DIRECTORIES = ['src', 'netlify', 'scripts', 'e2e', 'dev', 'test'];
 const SKIP = new Set(['node_modules', 'dist', 'vendor', 'fixtures']);
 const EXTENSIONS = new Set(['.js', '.mjs', '.cjs']);

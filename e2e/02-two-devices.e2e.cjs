@@ -23,10 +23,10 @@ module.exports = {
     await helpers.waitForTotal(b.page, expected.total + 250);
     await helpers.waitForSynced(b.page);
 
-    const row = b.page.locator('.book', { hasText: title });
-    await row.getByRole('button', { name: 'Redigér' }).click();
-    await b.page.fill('#book-form [name="pages"]', '260');
-    await b.page.click('#book-form button[value="save"]');
+    await b.page.locator('#book-log .entry', { hasText: title }).click();
+    await b.page.locator('dialog.sheet').getByRole('button', { name: 'Redigér' }).click();
+    await b.page.fill('dialog.sheet [name="pages"]', '260');
+    await b.page.locator('dialog.sheet').getByRole('button', { name: 'Gem bog' }).click();
     await helpers.waitForTotal(b.page, expected.total + 260);
     await helpers.waitUntil(() => helpers.serverOperations(server).some(op => op.book?.title === title && op.book.pages === 260), 'rettelsen nåede ikke serveren');
     await helpers.waitForSynced(b.page);
@@ -35,7 +35,7 @@ module.exports = {
     await helpers.waitForTotal(a.page, expected.total + 260);
     await helpers.waitForSynced(a.page);
     await helpers.waitForText(a.page, '#book-log', '+260');
-    assert.equal(await a.page.locator('.book', { hasText: title }).count(), 1, 'bogen må kun stå der én gang');
+    assert.equal(await a.page.locator('#book-log .entry', { hasText: title }).count(), 1, 'bogen må kun stå der én gang');
     a.assertNoErrors();
     b.assertNoErrors();
   }

@@ -21,7 +21,7 @@ module.exports = {
 
     const { context, page, assertNoErrors } = await helpers.openPage(browser);
     cleanup(context);
-    await page.goto(`${server.url}/next.html?journey=2d`);
+    await page.goto(`${server.url}/?journey=2d`);
     await helpers.waitForSynced(page);
     const start = JSON.parse(await helpers.readStorage(page, helpers.KEYS.state));
     assert.equal(visibleBooks(start).filter(book => book.reader === 'alfred').length, expected.readers.alfred.books + 2);

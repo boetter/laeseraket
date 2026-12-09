@@ -24,7 +24,7 @@ module.exports = {
 
     const { context, page, assertNoErrors } = await tools.open(browser);
     cleanup(context);
-    await page.goto(`${server.url}/next.html#admin`);
+    await page.goto(`${server.url}/#admin`);
     await helpers.waitForSynced(page);
     const row = page.locator(`.admin-trash [data-id="${book.id}"]`);
     await row.waitFor();

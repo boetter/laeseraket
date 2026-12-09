@@ -10,7 +10,9 @@ const COVER_PATTERNS = ['stars', 'stripes', 'dots', 'waves', 'zigzag', 'moons'];
 // Tåler en state uden shelf/profiles (fx gamle data), så UI'et aldrig vælter.
 const visibleBooksOf = state => (Array.isArray(state?.books) ? state.books : []).filter(book => !book.deletedAt);
 const shelfOf = state => (Array.isArray(state?.shelf) ? state.shelf : []);
-const activeShelfOf = state => shelfOf(state).filter(item => !item.deletedAt && !item.finishedAt);
+// En hyldebog er færdig, når den er markeret sådan — eller når den læste bog, den blev til (samme id), findes.
+const readIdsOf = state => new Set(visibleBooksOf(state).map(book => book.id));
+const activeShelfOf = (state, readIds = readIdsOf(state)) => shelfOf(state).filter(item => !item.deletedAt && !item.finishedAt && !readIds.has(item.id));
 const sumPages = books => books.reduce((sum, book) => sum + book.pages, 0);
 const sumProgress = items => items.reduce((sum, item) => sum + item.progress, 0);
 const readerById = readerId => READERS.find(reader => reader.id === readerId) || null;
@@ -92,7 +94,9 @@ export function readerStats(state, readerId) {
   const pages = sumPages(books);
   const biggest = biggestOf(books);
   const ownShelf = shelfOf(state).filter(item => item.reader === reader.id && !item.deletedAt);
-  const active = ownShelf.filter(item => !item.finishedAt);
+  const readIds = readIdsOf(state);
+  const done = item => Boolean(item.finishedAt) || readIds.has(item.id);
+  const active = ownShelf.filter(item => !done(item));
   const reading = active
     .filter(item => item.status === 'reading')
     .sort((a, b) => compareDesc(a.updatedAt, b.updatedAt) || compareAsc(a.id, b.id));
@@ -105,7 +109,7 @@ export function readerStats(state, readerId) {
     biggestPages: biggest ? biggest.pages : 0,
     bookwormCount: maxBooksInOneMonth(books),
     shelfCount: ownShelf.length,
-    finishedCount: ownShelf.filter(item => item.finishedAt).length
+    finishedCount: ownShelf.filter(done).length
   });
   const profiles = state?.profiles;
   // Læser-id'et er allerede tjekket mod READERS, så det er sikkert som objektnøgle.

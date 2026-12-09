@@ -4,7 +4,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ROOT, shellFiles } from './shell.mjs';
 
-const COPY = ['index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'sw.js', 'src', 'icons', 'fonts', 'vendor'];
+const COPY = ['index.html', 'manifest.webmanifest', 'sw.js', 'css', 'src', 'icons', 'fonts', 'vendor'];
 const dist = path.join(ROOT, 'dist');
 
 await rm(dist, { recursive: true, force: true });

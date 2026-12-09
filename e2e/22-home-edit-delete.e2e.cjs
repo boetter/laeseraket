@@ -14,7 +14,7 @@ module.exports = {
     const server = cleanup(await helpers.startServer(port, { seed: true }));
     const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: ALLOW });
     cleanup(context);
-    await page.goto(`${server.url}/next.html?journey=2d`);
+    await page.goto(`${server.url}/?journey=2d`);
     await helpers.waitForSynced(page);
     await waitValue(page, expected.total);
     const title = 'Gummi-Tarzan';

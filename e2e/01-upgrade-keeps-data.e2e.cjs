@@ -4,13 +4,13 @@ const assert = require('node:assert/strict');
 module.exports = {
   name: 'S1 upgrade-keeps-data',
   async run({ browser, port, helpers, cleanup }) {
-    const { KEYS, fmt } = helpers;
+    const { KEYS } = helpers;
     const { familyState, expected } = await helpers.importEsm('fixtures/family.js');
     const server = cleanup(await helpers.startServer(port, { seed: true }));
     // Dev-serveren skal sende præcis produktionens CSP, ellers tester vi mod en anden browserpolitik.
     const toml = require('node:fs').readFileSync(require('node:path').join(helpers.ROOT, 'netlify.toml'), 'utf8');
     const productionCsp = toml.match(/^\s*Content-Security-Policy = "(.*)"\s*$/m)[1];
-    for (const file of ['/', '/app.js', '/src/store.js']) {
+    for (const file of ['/', '/src/ui/main.js', '/src/store.js', '/vendor/three/three.module.min.js']) {
       const response = await fetch(`${server.url}${file}`);
       assert.equal(response.headers.get('content-security-policy'), productionCsp, file);
     }
@@ -23,7 +23,7 @@ module.exports = {
     const rawState = JSON.stringify(familyState);
     const rawOutbox = JSON.stringify([pending]);
 
-    // Uden reduceret bevægelse, så tælleranimationen også bliver kørt igennem.
+    // Uden reduceret bevægelse, så tælleren ruller og 3D-rejsen starter, mens de gamle data læses ind.
     const { context, page, assertNoErrors } = await helpers.openPage(browser, { reducedMotion: 'no-preference' });
     cleanup(context);
     await helpers.primeStorage(page, server.url, { [KEYS.state]: rawState, [KEYS.outbox]: rawOutbox });
@@ -35,10 +35,9 @@ module.exports = {
     assert.equal(cards.length, 4);
     for (const [reader, { books, pages }] of Object.entries(expected.readers)) {
       const extra = reader === book.reader ? 1 : 0;
-      const card = cards.find(entry => entry.name.toLowerCase() === reader);
-      const count = books + extra;
-      assert.equal(card.pages, `${fmt(pages + extra * book.pages)} / 5.000 sider`, reader);
-      assert.equal(card.meta, `${count} ${count === 1 ? 'bog' : 'bøger'}`, reader);
+      const card = cards.find(entry => entry.reader === reader);
+      assert.equal(card.pages, pages + extra * book.pages, reader);
+      assert.equal(card.books, books + extra, reader);
     }
 
     await helpers.waitUntil(async () => (await helpers.readStorage(page, KEYS.outbox)) === '[]', 'udbakken blev aldrig tom');

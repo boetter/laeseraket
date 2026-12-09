@@ -215,7 +215,14 @@ export function applyOperation(state, operation) {
 }
 
 export const visibleBooks = state => state.books.filter(book => !book.deletedAt);
-export const visibleShelf = state => (Array.isArray(state?.shelf) ? state.shelf : []).filter(item => !item.deletedAt && !item.finishedAt);
+// Hyldebøger, der stadig står på hylden. En hyldebog, der er blevet til en læst bog (de deler id),
+// er færdig — også hvis beskeden om, at den blev afsluttet, aldrig nåede frem til denne enhed.
+// Ellers ville bogen både stå som "læser nu" og tælle med som læst.
+export function visibleShelf(state) {
+  const shelf = Array.isArray(state?.shelf) ? state.shelf : [];
+  const read = new Set((Array.isArray(state?.books) ? state.books : []).filter(book => !book.deletedAt).map(book => book.id));
+  return shelf.filter(item => !item.deletedAt && !item.finishedAt && !read.has(item.id));
+}
 
 export const emptyState = () => ({ books: [], shelf: [], profiles: {}, prize: '', prizeUpdatedAt: '', celebrated: [], muted: false });
 

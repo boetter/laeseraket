@@ -6,7 +6,7 @@ import { AVATARS } from '../config.js';
 import { readerStats } from '../derive.js';
 import { button, el, fmt, today } from './dom.js';
 import { avatar, choicePick, cover, field, medal, openSheet, reactionPick, tube } from './kit.js';
-import { errorLine } from './sheets.js';
+import { errorLine, undoAdd } from './sheets.js';
 import { addFields, badgeProgressText, badgeShare, bookmarkMessage, isDuplicate, possessive, readerName, stepProgress, wholeNumber } from './shelf-words.js';
 
 const MAX_PAGES = 10_000;
@@ -175,6 +175,7 @@ export function openFinishSheet(ctx, id) {
         close();
         // Belønningen er raketten på forsiden: den og fejringerne fortæller selv, hvad der skete.
         ctx.navigate('home');
+        ctx.announce(`“${result.book.title}” er sendt afsted.`, { action: { label: 'Fortryd', run: () => undoAdd(ctx, result) } });
         return true;
       });
     }

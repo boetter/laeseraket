@@ -53,7 +53,7 @@ test('byggescriptet kopierer alt, appen bruger', () => {
 
 test('ingen udviklingsfiler ender i den færdige app', () => {
   const copied = buildEntries();
-  for (const entry of ['dev', 'e2e', 'test', 'fixtures', 'scripts', 'next.html']) {
+  for (const entry of ['dev', 'e2e', 'test', 'fixtures', 'scripts', 'netlify', 'node_modules']) {
     assert.ok(!copied.includes(entry), `"${entry}" hører ikke hjemme i dist/`);
   }
   for (const url of reachable(root)) {

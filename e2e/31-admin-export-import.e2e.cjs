@@ -36,7 +36,7 @@ module.exports = {
     await helpers.devPost(source, 'seed', demoOperations);
     const a = await tools.open(browser);
     cleanup(a.context);
-    await a.page.goto(`${source.url}/next.html#admin`);
+    await a.page.goto(`${source.url}/#admin`);
     await helpers.waitForSynced(a.page);
     const [download] = await Promise.all([a.page.waitForEvent('download'), a.page.click('#admin [data-action="export-json"]')]);
     assert.match(download.suggestedFilename(), /^laeseraket-backup-\d{4}-\d\d-\d\d\.json$/);
@@ -51,7 +51,7 @@ module.exports = {
     const target = cleanup(await helpers.startServer(port + 1, { seed: false }));
     const b = await tools.open(browser);
     cleanup(b.context);
-    await b.page.goto(`${target.url}/next.html#admin`);
+    await b.page.goto(`${target.url}/#admin`);
     await helpers.waitForSynced(b.page);
     assert.equal(helpers.serverOperations(target).length, 0, 'serveren starter tom');
     await choose(b.page, file);

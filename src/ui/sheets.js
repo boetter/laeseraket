@@ -34,6 +34,16 @@ export function trashBook(ctx, book) {
   });
 }
 
+// "Fortryd" lige efter en bog er sendt afsted (result er svaret fra addBook eller finishFromShelf).
+// Kom bogen fra hylden, sættes den tilbage dér med bogmærket, hvor det stod — ellers ville
+// den hverken stå på hylden eller i logbogen. En bog, der blev tastet direkte, flyttes til
+// papirkurven, hvor den kan hentes igen.
+export function undoAdd(ctx, result) {
+  if (!result.item) return trashBook(ctx, result.book);
+  const reopened = ctx.actions.reopenShelfItem(result.book.id, result.before);
+  return ctx.announce(reopened.ok ? `“${reopened.item.title}” står på hylden igen.` : reopened.error);
+}
+
 export function openBookDetail(ctx, book) {
   const facts = [`${fmt(book.pages)} sider`, readerName(book.reader), dateLabel(book.date, { day: 'numeric', month: 'long', year: 'numeric' })];
   return openSheet({

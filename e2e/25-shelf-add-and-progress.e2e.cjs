@@ -17,7 +17,7 @@ const tools = {
   async open({ browser, helpers, cleanup, server, hash, viewport }) {
     const opened = await helpers.openPage(browser, { allow: ALLOW, ...(viewport ? { viewport } : {}) });
     cleanup(opened.context);
-    await opened.page.goto(`${server.url}/next.html${hash}`);
+    await opened.page.goto(`${server.url}/${hash}`);
     await helpers.waitForSynced(opened.page);
     return opened;
   },

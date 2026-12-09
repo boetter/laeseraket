@@ -67,7 +67,7 @@ module.exports = {
 
     const { context, page, assertNoErrors } = await open(browser);
     cleanup(context);
-    await page.goto(`${server.url}/next.html#stats`);
+    await page.goto(`${server.url}/#stats`);
     await helpers.waitForSynced(page);
     await page.waitForSelector('.stats-month[data-month="2026-08"]');
     const before = await expectNumbers(page, helpers, derive);

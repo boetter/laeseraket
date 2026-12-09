@@ -17,7 +17,7 @@ module.exports = {
     const item = demoOperations.find(op => op.item?.title === 'Vildheks: Ildprøven').item;
     const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: ALLOW });
     cleanup(context);
-    await page.goto(`${server.url}/next.html?journey=2d`);
+    await page.goto(`${server.url}/?journey=2d`);
     await helpers.waitForSynced(page);
     await waitValue(page, expected.total);
 
@@ -62,6 +62,21 @@ module.exports = {
     await helpers.waitUntil(() => helpers.serverOperations(server).some(op => op.type === 'shelf' && op.item.id === item.id && op.item.finishedAt), 'den afsluttede hyldebog nåede ikke serveren');
     const upserts = helpers.serverOperations(server).filter(op => op.type === 'upsert' && op.book.id === item.id);
     assert.equal(upserts.length, 1, 'præcis én upsert for bogen');
+    await helpers.waitForSynced(page);
+
+    // Fortryd sætter bogen tilbage på hylden med bogmærket, hvor det stod — den må ikke
+    // ende i et hul, hvor den hverken står på hylden eller i logbogen.
+    await page.locator('#notice button', { hasText: 'Fortryd' }).click();
+    await waitValue(page, expected.total);
+    await helpers.waitForText(page, '#notice', '“Vildheks: Ildprøven” står på hylden igen.');
+    const undone = JSON.parse(await helpers.readStorage(page, KEYS.state));
+    const reopened = undone.shelf.find(entry => entry.id === item.id);
+    assert.equal(reopened.finishedAt, null, 'hyldebogen er åben igen');
+    assert.equal(reopened.progress, item.progress, 'bogmærket står, hvor det stod');
+    assert.ok(undone.books.find(book => book.id === item.id).deletedAt, 'den læste bog ligger i papirkurven');
+    assert.equal(await page.locator('#book-log .entry', { hasText: 'Vildheks' }).count(), 0);
+    await page.waitForSelector(`.shelf-chip[data-id="${item.id}"]`, { timeout: 10_000 });
+    await helpers.waitUntil(() => helpers.serverOperations(server).some(op => op.type === 'shelf' && op.item.id === item.id && op.item.updatedAt === reopened.updatedAt), 'den genåbnede hyldebog nåede ikke serveren');
     await helpers.waitForSynced(page);
     assertNoErrors();
   }

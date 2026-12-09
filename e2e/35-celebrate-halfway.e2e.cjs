@@ -14,7 +14,7 @@ function remoteBook(fields) {
 async function openNext(helpers, browser, server) {
   // Rigtig bevægelse, så ventetiden på raketten også bliver kørt igennem.
   const opened = await helpers.openPage(browser, { reducedMotion: 'no-preference' });
-  await opened.page.goto(`${server.url}/next.html?journey=2d`);
+  await opened.page.goto(`${server.url}/?journey=2d`);
   await helpers.waitForSynced(opened.page);
   return opened;
 }

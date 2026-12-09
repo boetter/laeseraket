@@ -38,7 +38,7 @@ module.exports = {
     const fresh = await helpers.openPage(browser, { reducedMotion: 'no-preference' });
     cleanup(fresh.context);
     await watchForParty(fresh.context);
-    await fresh.page.goto(`${server.url}/next.html?journey=2d`);
+    await fresh.page.goto(`${server.url}/?journey=2d`);
     await helpers.waitForSynced(fresh.page);
     await assertCalm(fresh.page, 'ny enhed');
     const freshState = JSON.parse(await helpers.readStorage(fresh.page, KEYS.state));
@@ -51,7 +51,7 @@ module.exports = {
     await watchForParty(upgraded.context);
     const rawState = JSON.stringify(familyState);
     await helpers.primeStorage(upgraded.page, server.url, { [KEYS.state]: rawState });
-    await upgraded.page.goto(`${server.url}/next.html?journey=2d`);
+    await upgraded.page.goto(`${server.url}/?journey=2d`);
     await helpers.waitForSynced(upgraded.page);
     await assertCalm(upgraded.page, 'opgraderet enhed');
     const upgradedState = JSON.parse(await helpers.readStorage(upgraded.page, KEYS.state));

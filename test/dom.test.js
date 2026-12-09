@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 // hændelsestyper skelner mellem store og små bogstaver, var hver eneste
 // knap i appen død — inklusive "+ Tilføj bog".
 test('el() binder hændelser med små bogstaver', async () => {
-  const source = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../src/ui/dom.js', import.meta.url), 'utf8');
   const match = source.match(/addEventListener\(key\.slice\(2\)([^,]*),/);
   assert.ok(match, 'el() skal stadig binde on*-attributter via addEventListener');
   assert.match(match[1], /toLowerCase\(\)/);
@@ -16,7 +16,7 @@ test('el() binder hændelser med små bogstaver', async () => {
 // style-attribut bliver afvist af browseren. Raketten, farverne og stjernerne
 // placeres derfor gennem CSSOM.
 test('el() sætter style gennem CSSOM, ikke som attribut', async () => {
-  const source = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../src/ui/dom.js', import.meta.url), 'utf8');
   assert.match(source, /key === 'style' \? node\.style\.cssText = value/);
   const inline = source.match(/setAttribute\('style'/g);
   assert.equal(inline, null, 'ingen style-attributter må sættes direkte');
