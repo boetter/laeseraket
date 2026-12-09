@@ -29,3 +29,9 @@ export function createRouter(onRoute) {
     }
   };
 }
+
+// Skriver nogen noget lige nu? Så venter genindlæsningen med den nyeste udgave af appen.
+// fields: sidens input- og textarea-felter. Datofelter tæller ikke: "Færdig den" får dagens dato
+// af appen selv og ville ellers spærre for opdateringen for altid, når datoen er skiftet.
+const NOT_TYPING = new Set(['checkbox', 'radio', 'file', 'range', 'date', 'month']);
+export const isTyping = fields => [...fields].some(field => !NOT_TYPING.has(field.type) && field.value !== field.defaultValue);

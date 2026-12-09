@@ -3,10 +3,12 @@ import { UI_KEY } from '../config.js';
 // Indstillinger der kun gælder denne enhed og aldrig synkroniseres:
 //   reader       den læser man sidst kiggede på under Boghylder
 //   journeyMode  'auto' | '3d' | '2d' — hvordan rumrejsen vises
-//   seen         de bedrifter (milepæle, rang, medaljer) enheden allerede kender og ikke skal fejre igen
+//   owed         fejringer, der står i kø og endnu ikke er vist: { 'milestone:50': true, … } —
+//                true, når bedriften var enhedens egen. Så mister en lukket fane ikke festen (se celebrate.js).
+//                (Den ældre 'seen' bruges ikke længere; står den gemt, får den lov at blive.)
 //   primed       false, indtil enheden første gang har hentet familiens data (se main.js)
 //   welcomed     true, når enheden har set (eller ikke skal se) hilsenen om den nye udgave
-const DEFAULTS = { reader: '', journeyMode: 'auto', seen: [], primed: false, welcomed: false };
+const DEFAULTS = { reader: '', journeyMode: 'auto', owed: {}, primed: false, welcomed: false };
 
 export function createPrefs(storage = globalThis.localStorage) {
   let values = { ...DEFAULTS };
@@ -17,7 +19,7 @@ export function createPrefs(storage = globalThis.localStorage) {
   } catch {
     // Ulæselige indstillinger er ikke data, vi skal redde: start forfra.
   }
-  if (!Array.isArray(values.seen)) values.seen = [];
+  if (!values.owed || typeof values.owed !== 'object' || Array.isArray(values.owed)) values.owed = {};
 
   function save() {
     try {

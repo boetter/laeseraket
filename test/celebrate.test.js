@@ -50,7 +50,7 @@ test('milepælene har de rigtige ord', () => {
   };
   for (const [mark, [title, text]] of Object.entries(words)) {
     const [act] = planCelebrations(change({ achievements: [milestone(Number(mark))] }), state);
-    assert.deepEqual(act, { kind: 'milestone', mark: Number(mark), pages: 200 * mark, title, text });
+    assert.deepEqual(act, { kind: 'milestone', mark: Number(mark), pages: 200 * mark, title, text, keys: [`milestone:${mark}`] });
   }
 });
 
@@ -61,8 +61,8 @@ test('flere milepæle på én gang: kun den højeste fejres', () => {
 });
 
 test('100 % er præmien — med præmieteksten, eller tom hvis den ikke er valgt', () => {
-  assert.deepEqual(planCelebrations(change({ achievements: [milestone(100), milestone(75)] }), state), [{ kind: 'prize', prize: 'Jubiii!' }]);
-  assert.deepEqual(planCelebrations(change({ achievements: [milestone(100)] }), {}), [{ kind: 'prize', prize: '' }]);
+  assert.deepEqual(planCelebrations(change({ achievements: [milestone(100), milestone(75)] }), state), [{ kind: 'prize', prize: 'Jubiii!', keys: ['milestone:100'], lower: ['milestone:75'] }]);
+  assert.deepEqual(planCelebrations(change({ achievements: [milestone(100)] }), {}), [{ kind: 'prize', prize: '', keys: ['milestone:100'] }]);
 });
 
 /* ---------- rækkefølge og former ---------- */
@@ -77,9 +77,9 @@ test('rækkefølgen er milepæl, mål, rang, medalje — og familiens rækkeføl
 test('akterne har præcis de aftalte former, med figuren fra profilen', () => {
   const acts = planCelebrations(change({ achievements: [goal('hugo'), rankUp('marie', 2), medal('alfred', 'books5')] }), state);
   assert.deepEqual(acts, [
-    { kind: 'goal', reader: reader('hugo'), avatar: '🐲' },
-    { kind: 'rank', reader: reader('marie'), avatar: '🦊', rank: rank(2) },
-    { kind: 'badge', reader: reader('alfred'), avatar: '', badge: badge('books5') }
+    { kind: 'goal', reader: reader('hugo'), avatar: '🐲', keys: ['badge:hugo:goal'] },
+    { kind: 'rank', reader: reader('marie'), avatar: '🦊', rank: rank(2), keys: ['rank:marie:2'] },
+    { kind: 'badge', reader: reader('alfred'), avatar: '', badge: badge('books5'), keys: ['badge:alfred:books5'] }
   ]);
 });
 
@@ -96,7 +96,7 @@ test('højst fire store akter; resten samles i én "… og N bedrifter mere"', (
     achievements: [milestone(50), rankUp('marie', 2), rankUp('jacob', 7), medal('alfred', 'books5'), medal('hugo', 'big300'), medal('hugo', 'big500')]
   }), state);
   assert.deepEqual(kinds(acts), ['milestone', 'rank', 'rank', 'badge', 'more']);
-  assert.deepEqual(acts.at(-1), { kind: 'more', count: 2, text: '… og 2 bedrifter mere. Se dem under Statistik.' });
+  assert.deepEqual(acts.at(-1), { kind: 'more', count: 2, text: '… og 2 bedrifter mere. Se dem under Statistik.', keys: ['badge:hugo:big300', 'badge:hugo:big500'] });
 });
 
 test('én enkelt rest hedder "bedrift" i ental', () => {
@@ -206,7 +206,8 @@ test('familien ved 9.673 sider: en bog på 400 sider fra en anden enhed giver ny
   const acts = planCelebrations({ ...describeChange(before, after), local: false, news: true }, after);
   assert.equal(acts[0].kind, 'news');
   assert.equal(acts[0].text, '🚀 Jacob har læst “Ringenes Herre” · +400 sider');
-  assert.deepEqual(acts[1], { kind: 'milestone', mark: 50, pages: 10000, title: 'HALVVEJS!', text: '10.000 sider — halvdelen af rejsen er fløjet.' });
+  assert.deepEqual(acts[0].books, [extra.id]);
+  assert.deepEqual(acts[1], { kind: 'milestone', mark: 50, pages: 10000, title: 'HALVVEJS!', text: '10.000 sider — halvdelen af rejsen er fløjet.', keys: ['milestone:50'] });
   assert.ok(acts.length <= 6);
 });
 

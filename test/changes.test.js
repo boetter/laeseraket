@@ -56,6 +56,15 @@ test('describeChange: bedrifter, enheden allerede kender, fejres ikke igen', () 
   assert.equal(everything.added.length, expected.bookCount);
 });
 
+test('describeChange: færdigregnede nøgler før og efter giver det samme som tilstandene', () => {
+  const after = withBook(familyState, book({ title: 'Den uendelige historie', pages: 10_000 - expected.total }));
+  const fromKeys = describeChange(familyState, after, achievementKeys(familyState), achievementKeys(after));
+  assert.deepEqual(fromKeys, describeChange(familyState, after));
+  // Et "Fortryd" bagefter: intet nyt, og bedriften holder ikke længere.
+  const undone = describeChange(after, familyState, achievementKeys(after), achievementKeys(familyState));
+  assert.deepEqual(undone.achievements, []);
+});
+
 test('mergeChanges lægger flere ændringer sammen til én', () => {
   const first = book({ title: 'A', pages: 10 });
   const second = book({ title: 'B', pages: 20 });

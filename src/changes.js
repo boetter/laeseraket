@@ -7,9 +7,9 @@ const pages = books => books.reduce((sum, book) => sum + book.pages, 0);
 // afsted og fejre — uanset om ændringen kom fra denne enhed eller fra en anden via synk.
 //   added / removed: synlige bøger, der er kommet til eller forsvundet (slettet)
 //   achievements:    nye milepæle, mål, rang og medaljer (se newAchievements i derive.js)
-// known: de bedrifter, enheden allerede kender (et Set fra achievementKeys) — uden den
-// sammenlignes der blot med tilstanden før.
-export function describeChange(before, after, known = before) {
+// known / current: bedrifterne før og efter som færdige Set fra achievementKeys(), så de ikke skal
+// regnes ud igen — uden dem regnes de ud af tilstandene.
+export function describeChange(before, after, known = before, current = after) {
   const was = visibleBooks(before);
   const now = visibleBooks(after);
   const wasIds = new Set(was.map(book => book.id));
@@ -19,7 +19,7 @@ export function describeChange(before, after, known = before) {
     totalAfter: pages(now),
     added: now.filter(book => !wasIds.has(book.id)),
     removed: was.filter(book => !nowIds.has(book.id)),
-    achievements: newAchievements(known, after)
+    achievements: newAchievements(known, current)
   };
 }
 

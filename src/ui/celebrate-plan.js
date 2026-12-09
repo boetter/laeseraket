@@ -2,6 +2,7 @@
 // Rene funktioner uden DOM, lyd eller lagring — så reglerne kan testes linje for linje,
 // og så alle enheder i familien fejrer præcis det samme.
 import { GOAL, PERSON_GOAL, READERS } from '../config.js';
+import { newAchievements } from '../derive.js';
 import { fmt, plural } from './dom.js';
 
 // Flere end fire store øjeblikke på én gang drukner hinanden; resten samles i én besked.
@@ -88,13 +89,30 @@ function tidy(achievements) {
     .map(entry => entry.item);
 }
 
-function toAct(item, state) {
+// Bedriftens nøgle, præcis som achievementKeys() i derive.js skriver den. Det personlige mål er
+// medaljen 'goal', og præmien er milepælen 100.
+export function achievementKey(item) {
+  if (item?.type === 'milestone') return `milestone:${item.mark}`;
+  if (item?.type === 'goal') return `badge:${item.reader?.id}:goal`;
+  if (item?.type === 'rank') return `rank:${item.reader?.id}:${item.rank?.level}`;
+  return `badge:${item?.reader?.id}:${item?.badge?.id}`;
+}
+
+const milestoneItem = mark => ({ type: 'milestone', mark, pages: GOAL * mark / 100 });
+const markOf = key => Number(String(key).slice('milestone:'.length));
+
+// Hver akt bærer nøglen til den bedrift, den fejrer: holder bedriften ikke længere (et "Fortryd"),
+// trækkes akten tilbage. En milepæl husker også de lavere milepæle fra samme ændring (lower), så
+// et 75 %-banner, der ikke længere holder, kan blive til det HALVVEJS, der stadig gør.
+function toAct(item, state, lower = []) {
+  const keys = [achievementKey(item)];
   if (item.type === 'milestone') {
-    if (item.mark >= 100) return { kind: 'prize', prize: typeof state?.prize === 'string' ? state.prize : '' };
+    const below = lower.length ? { lower } : {};
+    if (item.mark >= 100) return { kind: 'prize', prize: typeof state?.prize === 'string' ? state.prize : '', keys, ...below };
     const words = MILESTONE_WORDS[item.mark] || { title: `${item.mark} %`, text: `${fmt(item.pages)} sider` };
-    return { kind: 'milestone', mark: item.mark, pages: item.pages, title: words.title, text: words.text };
+    return { kind: 'milestone', mark: item.mark, pages: item.pages, title: words.title, text: words.text, keys, ...below };
   }
-  const base = { kind: item.type, reader: item.reader, avatar: avatarOf(state, item.reader) };
+  const base = { kind: item.type, reader: item.reader, avatar: avatarOf(state, item.reader), keys };
   if (item.type === 'rank') return { ...base, rank: item.rank };
   if (item.type === 'badge') return { ...base, badge: item.badge };
   return base;
@@ -114,18 +132,77 @@ export function planCelebrations(change, state) {
   if (!change || change.news === false) return [];
   const acts = [];
   const added = Array.isArray(change.added) ? change.added.filter(book => book && !book.deletedAt) : [];
-  if (!change.local && added.length) acts.push({ kind: 'news', text: newsText(added) });
+  if (!change.local && added.length) acts.push({ kind: 'news', text: newsText(added), books: added.map(book => book.id) });
 
   const items = tidy(change.achievements);
   // Flere milepæle på én gang (fx en stor import): kun den højeste fejres.
-  const top = items.find(item => item.type === 'milestone');
+  const marks = items.filter(item => item.type === 'milestone');
+  const [top] = marks;
   const rest = items.filter(item => item.type !== 'milestone');
   const candidates = top ? [top, ...rest] : rest;
   const chosen = pickFull(candidates);
-  acts.push(...chosen.map(item => toAct(item, state)));
-  const left = candidates.length - chosen.length;
-  if (left > 0) acts.push({ kind: 'more', count: left, text: moreText(left) });
+  const lower = marks.slice(1).map(achievementKey);
+  acts.push(...chosen.map(item => toAct(item, state, item === top ? lower : [])));
+  const left = candidates.filter(item => !chosen.includes(item));
+  if (left.length) acts.push({ kind: 'more', count: left.length, text: moreText(left.length), keys: left.map(achievementKey) });
   return acts;
+}
+
+// Nøglerne, en akt står for: dem, der skal holde, og dem, den kan falde tilbage på.
+export const actKeys = act => [...(Array.isArray(act?.keys) ? act.keys : []), ...(Array.isArray(act?.lower) ? act.lower : [])];
+
+// Holder aktens grundlag stadig? holding er achievementKeys() for tilstanden nu.
+// Svaret er akten selv (uændret), en omskrevet akt — eller null, når der ikke er noget at fejre.
+// En akt uden nøgler (fx fra prøvebænken) står, som den er.
+export function reviseAct(act, holding, state) {
+  if (!act) return null;
+  const holds = key => holding.has(key);
+  if (act.kind === 'news') {
+    if (!Array.isArray(act.books)) return act;
+    const visible = new Map((Array.isArray(state?.books) ? state.books : []).filter(book => book && !book.deletedAt).map(book => [book.id, book]));
+    const books = act.books.map(id => visible.get(id)).filter(Boolean);
+    if (!books.length) return null;
+    return books.length === act.books.length ? act : { ...act, books: books.map(book => book.id), text: newsText(books) };
+  }
+  if (!Array.isArray(act.keys)) return act;
+  if (act.kind === 'more') {
+    const keys = act.keys.filter(holds);
+    if (!keys.length) return null;
+    return keys.length === act.keys.length ? act : { ...act, keys, count: keys.length, text: moreText(keys.length) };
+  }
+  if (act.keys.every(holds)) return act;
+  // En milepæl, der ikke længere holder, kan blive til den højeste lavere, der stadig gør.
+  const lower = Array.isArray(act.lower) ? act.lower : [];
+  const index = lower.findIndex(holds);
+  if (index < 0 || !['milestone', 'prize'].includes(act.kind)) return null;
+  return toAct(milestoneItem(markOf(lower[index])), state, lower.slice(index + 1));
+}
+
+// Milepælene, en akt fejrer, når den vises: dens egen og de lavere fra samme ændring, der holder.
+// Den gamle udgave af appen husker dem i state.celebrated og fejrer dem så ikke igen.
+export function actMarks(act, holding) {
+  if (!['milestone', 'prize'].includes(act?.kind)) return [];
+  return actKeys(act).filter(key => key.startsWith('milestone:') && holding.has(key)).map(markOf);
+}
+
+// Det, enheden skylder at fejre: { nøgle: true (enhedens egen bedrift) | false (kom via synk) }.
+// entries er køens { act, local }-poster; pending de skyldige nøgler, der endnu ikke er sat i kø igen.
+export function owedKeys(entries, pending = {}) {
+  const owed = { ...pending };
+  for (const { act, local } of entries) {
+    for (const key of actKeys(act)) owed[key] = Boolean(local);
+  }
+  return owed;
+}
+
+// De skyldige nøgler, der stadig holder, som de bedrifter newAchievements() ville have meldt:
+// [{ local, achievements }] — enhedens egne først. Andre nøgler er glemt.
+export function owedAchievements(owed, holding) {
+  const groups = [true, false].map(local => {
+    const keys = Object.entries(owed && typeof owed === 'object' ? owed : {}).filter(([key, mine]) => Boolean(mine) === local && holding.has(key)).map(([key]) => key);
+    return { local, achievements: keys.length ? newAchievements(new Set(), new Set(keys)) : [] };
+  });
+  return groups.filter(group => group.achievements.length);
 }
 
 // Køen må aldrig vokse ud over max: de ældste små fejringer ryger først, milepæle bliver.

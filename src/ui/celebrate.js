@@ -2,14 +2,21 @@
 //
 // main.js kalder handle(change, state) efter hver ændring. Drejebogen (celebrate-plan.js)
 // bestemmer, hvad der skal fejres; denne fil viser det én ting ad gangen, så intet overlapper,
-// og intet andet end selve præmien stopper appen. Her gemmes intet: main.js husker, hvad
-// enheden allerede har fejret, og change.achievements er allerede sorteret.
+// og intet andet end selve præmien stopper appen.
+//
+// En bedrift fejres kun, så længe den holder: trykker barnet "Fortryd", trækkes de fejringer,
+// bogen gav, tilbage — både dem i køen og den, der står på skærmen. Det, der står i kø, huskes
+// i indstillingen 'owed', så en lukket fane ikke mister festen; main.js kalder resume(), når
+// siden er faldet til, og så kommer den.
+import { achievementKeys } from '../derive.js';
 import { el } from './dom.js';
 import { createFx } from './fx.js';
 import {
   badgeToast, goalCard, medalSpotlight, milestoneBanner, moreToast, openPrizeCard, prizeHeadline, rankSpotlight, rankToast
 } from './celebrate-acts.js';
-import { actText, capQueue, confettiRain, MAX_QUEUE, planCelebrations, withSpotlights } from './celebrate-plan.js';
+import {
+  actKeys, actMarks, actText, capQueue, confettiRain, MAX_QUEUE, owedAchievements, owedKeys, planCelebrations, reviseAct, withSpotlights
+} from './celebrate-plan.js';
 
 export { actText, capQueue, planCelebrations } from './celebrate-plan.js';
 
@@ -37,36 +44,91 @@ export function createCelebrations(ctx) {
   document.body.append(layer);
   keepClearOfNotice(layer);
 
-  const queue = [];
+  const queue = [];      // { act, local, fixed } — fixed: vist med show(), som det er
   let busy = false;      // true fra første akt er sat i gang, til køen er tom igen
-  let current = null;    // { kind, dismiss }
+  let current = null;    // { kind, entry, dismiss, withdraw?, suspend? }
   let pause = 0;
+  let held = false;      // køen venter på, at et ark bliver lukket
+  // Det, enheden skyldte at fejre, da siden sidst blev lukket — indtil resume() har sat det i kø.
+  let pending = readOwed(ctx.prefs?.get?.('owed'));
+  let savedOwed = JSON.stringify(pending);
 
   const calm = () => Boolean(ctx.still || ctx.reducedMotion?.());
   const avatars = () => Object.fromEntries(Object.entries(ctx.state?.()?.profiles || {}).map(([id, profile]) => [id, profile?.avatar || '']));
+  // Et åbent ark (ikke præmiekortet, som er køens eget): en fejring bag arkets mørke baggrund
+  // ser ingen, så køen venter.
+  const sheetOpen = () => Boolean(document.querySelector('dialog[open]:not(.party-prize)'));
 
   function wait(ms, then) {
     clearTimeout(pause);
     pause = setTimeout(then, ms);
   }
 
-  function enqueue(acts, { local = true, delay = 0 } = {}) {
+  function saveOwed() {
+    if (!ctx.prefs) return;
+    const owed = owedKeys(queue.filter(entry => !entry.fixed), pending || {});
+    const text = JSON.stringify(owed);
+    if (text === savedOwed) return;
+    savedOwed = text;
+    ctx.prefs.set('owed', owed);
+  }
+
+  // Trækker de fejringer tilbage, hvis bedrift ikke længere holder: dem i køen i stilhed, den på
+  // skærmen med det samme. En milepæl kan blive til en lavere, der stadig holder.
+  function revise(state = ctx.state?.()) {
+    if (!state) return;
+    const holding = achievementKeys(state);
+    const kept = [];
+    for (const entry of queue) {
+      const act = entry.fixed ? entry.act : reviseAct(entry.act, holding, state);
+      if (act) kept.push(act === entry.act ? entry : { ...entry, act });
+    }
+    queue.splice(0, queue.length, ...kept);
+    const showing = current?.withdraw && !current.entry?.fixed ? current : null;
+    if (showing) {
+      const act = reviseAct(showing.entry.act, holding, state);
+      if (!act) withdraw(showing);
+      else if (act !== showing.entry.act && ['milestone', 'prize'].includes(act.kind)) {
+        withdraw(showing);
+        queue.unshift({ ...showing.entry, act });
+      }
+    }
+    saveOwed();
+  }
+
+  function withdraw(showing) {
+    const run = showing.withdraw;
+    showing.withdraw = null;
+    showing.suspend = null;
+    run();
+  }
+
+  function enqueue(acts, { local = true, delay = 0, fixed = false } = {}) {
     if (!Array.isArray(acts) || !acts.length) return;
-    queue.push(...withSpotlights(acts).map(act => ({ act, local })));
+    queue.push(...withSpotlights(acts).map(act => ({ act, local, fixed })));
     const capped = capQueue(queue, MAX_QUEUE, entry => entry.act.kind);
     queue.splice(0, queue.length, ...capped);
+    saveOwed();
     if (busy) return;
     busy = true;
     wait(delay, next);
   }
 
   function next() {
+    if (current) return;
     // En tablet, der ligger med skærmen slukket, skal ikke fejre for tomme vægge: vent til nogen kigger.
     if (document.hidden) {
       document.addEventListener('visibilitychange', next, { once: true });
       return;
     }
+    if (sheetOpen()) {
+      held = true;
+      return;
+    }
+    // Lige før en akt vises: holder den stadig?
+    revise();
     const entry = queue.shift();
+    saveOwed();
     if (!entry) {
       busy = false;
       return;
@@ -95,30 +157,57 @@ export function createCelebrations(ctx) {
     }
   }
 
+  // Den gamle udgave af appen husker viste milepæle i selve tilstanden (state.celebrated) og
+  // fejrer dem så ikke igen. De skrives først, når milepælen faktisk er vist.
+  function remember(act) {
+    try {
+      const state = ctx.state?.();
+      if (!state) return;
+      const marks = actMarks(act, achievementKeys(state));
+      const known = Array.isArray(state.celebrated) ? state.celebrated : [];
+      if (marks.some(mark => !known.includes(mark))) ctx.actions?.markCelebrated?.(marks);
+    } catch (error) {
+      console.error('Milepælen kunne ikke huskes:', error);
+    }
+  }
+
   function say(act) {
     live.textContent = actText(act);
   }
 
   // Lægger et akt-element på scenen og fjerner det igen efter duration eller ved tryk/Esc.
   // onGone rydder op efter aktens egne timere (fx konfetti-regn, der ikke er færdig).
-  function stage(node, kind, duration, { leave = LEAVE, onGone = () => {} } = {}) {
+  // Åbnes et ark ovenpå, tages akten af scenen og vises forfra, når arket er lukket.
+  function stage(node, kind, duration, entry, { leave = LEAVE, onGone = () => {} } = {}) {
     if (calm()) node.classList.add('party-calm');
     layer.append(node);
     let timer = 0;
     let gone = false;
-    const dismiss = () => {
-      if (gone) return;
+    const takeDown = () => {
+      if (gone) return false;
       gone = true;
       clearTimeout(timer);
       onGone();
+      return true;
+    };
+    const dismiss = () => {
+      if (!takeDown()) return undefined;
       const done = () => { node.remove(); finished(); };
       if (calm()) return done();
       node.classList.add('party-leave');
       setTimeout(done, leave);
       return undefined;
     };
+    const suspend = () => {
+      if (!takeDown()) return;
+      node.remove();
+      current = null;
+      queue.unshift(entry);
+      saveOwed();
+      next();
+    };
     timer = setTimeout(dismiss, duration);
-    current = { kind, dismiss };
+    current = { kind, entry, dismiss, withdraw: dismiss, suspend };
     return dismiss;
   }
 
@@ -128,15 +217,17 @@ export function createCelebrations(ctx) {
     return () => timers.forEach(clearTimeout);
   }
 
-  function present({ act, local }) {
+  function present(entry) {
+    const { act, local } = entry;
     const fx = ctx.fx || {};
     if (act.kind === 'news') {
-      ctx.announce?.(act.text);
-      current = { kind: 'news', dismiss() {} };
+      // Høflig: et "Fortryd" i beskedfeltet bliver stående, og nyheden kommer bagefter.
+      const unsay = ctx.announce?.(act.text, { polite: true });
+      current = { kind: 'news', entry, dismiss() {}, withdraw: () => unsay?.() };
       wait(NEWS_SLOT, finished);
       return;
     }
-    if (act.kind === 'prize') return presentPrize(act);
+    if (act.kind === 'prize') return presentPrize(entry);
     say(act);
     let dismiss = () => {};
     const onPress = () => dismiss();
@@ -144,25 +235,26 @@ export function createCelebrations(ctx) {
     const spot = act.spotlight && !calm();
     if (act.kind === 'badge') {
       dismiss = spot
-        ? stage(medalSpotlight(act, { onPress }), 'badge', DURATIONS.spotlight, { leave: SPOT_LEAVE })
-        : stage(badgeToast(act, { onPress }), 'badge', DURATIONS.badge);
+        ? stage(medalSpotlight(act, { onPress }), 'badge', DURATIONS.spotlight, entry, { leave: SPOT_LEAVE })
+        : stage(badgeToast(act, { onPress }), 'badge', DURATIONS.badge, entry);
       fx.pling?.();
     } else if (act.kind === 'rank') {
       dismiss = spot
-        ? stage(rankSpotlight(act, { onPress }), 'rank', DURATIONS.spotlight, { leave: SPOT_LEAVE })
-        : stage(rankToast(act, { onPress }), 'rank', DURATIONS.rank);
+        ? stage(rankSpotlight(act, { onPress }), 'rank', DURATIONS.spotlight, entry, { leave: SPOT_LEAVE })
+        : stage(rankToast(act, { onPress }), 'rank', DURATIONS.rank, entry);
       if (local) fx.fanfare?.(false);
       else fx.pling?.();
     } else if (act.kind === 'goal') {
-      dismiss = stage(goalCard(act, { onClose: onPress }), 'goal', DURATIONS.goal);
+      dismiss = stage(goalCard(act, { onClose: onPress }), 'goal', DURATIONS.goal, entry);
       fx.fanfare?.(false);
     } else if (act.kind === 'milestone') {
       const stop = rain(fx.burst, { ...MILESTONE_RAIN, count: local ? MILESTONE_RAIN.count : 24 });
-      dismiss = stage(milestoneBanner(act, { avatars: avatars(), onPress }), 'milestone', DURATIONS.milestone, { onGone: stop });
+      dismiss = stage(milestoneBanner(act, { avatars: avatars(), onPress }), 'milestone', DURATIONS.milestone, entry, { onGone: stop });
       fx.fanfare?.(false);
       cheer('milestone', act.mark / 100);
+      remember(act);
     } else if (act.kind === 'more') {
-      dismiss = stage(moreToast(act, { onPress: () => { dismiss(); ctx.navigate?.('stats'); } }), 'more', DURATIONS.more);
+      dismiss = stage(moreToast(act, { onPress: () => { dismiss(); ctx.navigate?.('stats'); } }), 'more', DURATIONS.more, entry);
     } else {
       finished();
     }
@@ -171,32 +263,59 @@ export function createCelebrations(ctx) {
   // Familiens største øjeblik i tre trin: først fyrværkeri og raketten, der lander (ingen kort,
   // ingen mørk baggrund); så rejser præmiekortet sig; og kortets eget lærred tager over med
   // konfettien, fordi dialogen ligger oven på sidens lærred.
-  function presentPrize(act) {
+  function presentPrize(entry) {
+    const { act } = entry;
     const fx = ctx.fx || {};
     say(act);
     fx.fanfare?.(true);
     cheer('goal');
-    if (calm()) return openCard(act);
+    if (calm()) {
+      openCard(entry);
+      remember(act);
+      return undefined;
+    }
     const headline = prizeHeadline();
     layer.append(headline);
     fx.burst?.(260, { x: .5, y: .35 });
     const stop = rain(fx.burst, PRIZE_RAIN);
     const timer = setTimeout(reveal, PRIZE_INTRO);
-    // Esc eller et nyt akt-kald springer direkte til kortet.
-    current = { kind: 'prize', dismiss: reveal };
-    function reveal() {
+    let gone = false;
+    const takeDown = () => {
+      if (gone) return false;
+      gone = true;
       clearTimeout(timer);
       stop();
       headline.remove();
-      openCard(act);
+      return true;
+    };
+    function reveal() {
+      if (takeDown()) openCard(entry);
     }
+    // Esc eller et nyt akt-kald springer direkte til kortet. Holder præmien ikke længere,
+    // forsvinder overskriften igen; står kortet først fremme, er det brugerens at lukke.
+    current = {
+      kind: 'prize',
+      entry,
+      dismiss: reveal,
+      withdraw: () => { if (takeDown()) finished(); },
+      suspend: () => {
+        if (!takeDown()) return;
+        current = null;
+        queue.unshift(entry);
+        saveOwed();
+        next();
+      }
+    };
+    remember(act);
     return undefined;
   }
 
-  function openCard(act) {
+  // Kortet trækkes aldrig tilbage: står det først fremme, er det brugerens at lukke.
+  function openCard(entry) {
+    const { act } = entry;
     const fx = ctx.fx || {};
     let stop = () => {};
-    current = { kind: 'prize', dismiss() {} };
+    current = { kind: 'prize', entry, dismiss() {} };
     const card = openPrizeCard(act, {
       avatars: avatars(),
       calm: calm(),
@@ -223,18 +342,55 @@ export function createCelebrations(ctx) {
     current.dismiss();
   });
 
+  // Et ark, der åbnes midt i en fejring, tager den af scenen; når arket er væk igen, går køen videre.
+  // close bobler ikke, men kan fanges på vejen ned (capture). Et ark, der fjernes uden at blive
+  // lukket, opdager observatøren — køen må aldrig blive stående og vente for evigt.
+  const release = () => {
+    if (!held || sheetOpen()) return;
+    held = false;
+    wait(GAP, next);
+  };
+  new MutationObserver(() => {
+    if (sheetOpen()) current?.suspend?.();
+    else release();
+  }).observe(document.body, { childList: true });
+  document.addEventListener('close', release, true);
+
   return {
     handle(change, state) {
+      revise(state);
       const acts = planCelebrations(change, state);
       const grew = Number(change?.totalAfter) > Number(change?.totalBefore);
       enqueue(acts, { local: Boolean(change?.local), delay: grew && !calm() ? ROCKET_WAIT : 0 });
     },
-    // local: false gør fejringen en anelse roligere (den kom fra en anden enhed).
+    // Det, enheden skyldte at fejre, da den sidst var åben: det, der stadig holder, kommer i kø
+    // (enhedens egne bedrifter først); resten er glemt. Kaldes én gang, når siden er faldet til.
+    resume() {
+      if (!pending) return;
+      const owed = pending;
+      pending = null;
+      const state = ctx.state?.();
+      if (state) {
+        const queued = new Set([...queue, current?.entry].filter(Boolean).flatMap(entry => actKeys(entry.act)));
+        const left = Object.fromEntries(Object.entries(owed).filter(([key]) => !queued.has(key)));
+        for (const { local, achievements } of owedAchievements(left, achievementKeys(state))) {
+          enqueue(planCelebrations({ local, news: true, added: [], removed: [], achievements }, state), { local, delay: GAP });
+        }
+      }
+      saveOwed();
+    },
+    // Viser akterne, som de er (prøvebænken). local: false gør fejringen en anelse roligere.
     show(acts, { local = true } = {}) {
-      enqueue(acts, { local });
+      enqueue(acts, { local, fixed: true });
     },
     layer
   };
+}
+
+// Indstillingen 'owed' kan være skrevet af en anden udgave: kun { nøgle: sand/falsk } tæller.
+function readOwed(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([key]) => typeof key === 'string').map(([key, local]) => [key, Boolean(local)]));
 }
 
 // Toasts og rampelys lægger sig over beskeden nederst ("… er tilføjet · Fortryd") i stedet for

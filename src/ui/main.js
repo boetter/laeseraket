@@ -5,7 +5,7 @@
 //   change.news          false, mens en helt ny enhed henter familiens data første gang (intet at fejre)
 //   change.totalBefore / totalAfter   familiens sider før og efter
 //   change.added / removed            læste bøger, der kom til eller forsvandt
-//   change.achievements  de bedrifter, enheden skal fejre nu (allerede sorteret for gengangere)
+//   change.achievements  de bedrifter, der holder nu og ikke holdt før ændringen
 import { achievementKeys } from '../derive.js';
 import { describeChange, mergeChanges } from '../changes.js';
 import { visibleBooks } from '../state.js';
@@ -13,9 +13,9 @@ import { createStore } from '../store.js';
 import { createActions } from './actions.js';
 import { $, $$, el, plural, reducedMotion } from './dom.js';
 import { createFx, scatterStars } from './fx.js';
-import { createNotice } from './notice.js';
+import { createNotice, syncText } from './notice.js';
 import { createPrefs } from './prefs.js';
-import { createRouter } from './router.js';
+import { createRouter, isTyping } from './router.js';
 
 // Hver visning hentes først, når den skal ses — og en fejl i én visning kan aldrig vælte de andre.
 const LOAD = {
@@ -28,6 +28,7 @@ const TITLES = { home: 'Familiens Læseraket', shelf: 'Boghylder · Familiens L�
 const SYNC_PAUSE = 60_000;        // når appen kommer frem igen: synk højst én gang i minuttet
 const SYNC_INTERVAL = 600_000;    // og hvert 10. minut, mens den er fremme
 const STALE_AFTER = 12 * 3_600_000; // efter 12 timer i baggrunden hentes den nyeste udgave af appen
+const WELCOME_WAIT = 4000;          // så længe venter hilsenen højst på familiens fælles logbog
 
 const params = new URLSearchParams(location.search);
 // ?still=1 fryser al bevægelse (til skærmbilleder og test). ?journey=2d|3d tvinger rumrejsens visning.
@@ -35,7 +36,7 @@ const still = params.get('still') === '1';
 if (still) document.documentElement.classList.add('still');
 
 const prefs = createPrefs();
-const announce = createNotice($('#notice'));
+const announce = createNotice($('#notice'), { home: viewHeading });
 
 /* ---------- butik og ændringer ---------- */
 
@@ -60,19 +61,16 @@ const actions = createActions({
   }
 });
 
-// Bedrifter fejres én gang pr. enhed. Alt, hvad enheden allerede har ved opstart, er gammelt nyt:
-// ingen fejrings-storm, første gang den nye version åbnes.
-const seen = new Set(prefs.get('seen'));
-function remember(state) {
-  const before = seen.size;
-  for (const key of achievementKeys(state)) seen.add(key);
-  for (const mark of state.celebrated) seen.add(`milestone:${mark}`);
-  if (seen.size !== before) prefs.set('seen', [...seen]);
-}
-remember(previous);
-// En helt ny enhed har intet at fejre, før den har hentet familiens data første gang.
-let primed = Boolean(prefs.get('primed')) || visibleBooks(previous).length > 0;
-if (primed && !prefs.get('primed')) prefs.set('primed', true);
+// En bedrift er ny, når den holder efter en ændring og ikke gjorde før. Alt, hvad enheden allerede
+// har ved opstart, er gammelt nyt: ingen fejrings-storm, første gang den nye version åbnes.
+// Et "Fortryd" tager bedriften med sig, så den fejres, når den nås igen for alvor.
+let previousKeys = achievementKeys(previous);
+// Havde enheden bøger ved opstart, kender den den gamle udgave og får en hilsen (se greet()).
+const upgraded = visibleBooks(previous).length > 0;
+// En enhed, der åbner denne udgave første gang — helt ny eller opgraderet fra den gamle — har intet
+// at fejre, før den har hentet familiens data første gang: det, de andre enheder har nået imens,
+// er gammelt nyt her. Ellers kunne en opgraderet enhed få en storm af medaljer fra de andres hylder.
+let primed = Boolean(prefs.get('primed'));
 
 const fx = createFx({ canvas: $('#confetti'), isMuted: () => store.getState().muted, reducedMotion: () => still || reducedMotion() });
 
@@ -95,9 +93,20 @@ const ctx = {
   stage: { celebrate: (kind, mark) => views.home?.celebrate?.(kind, mark) }
 };
 
-let celebrations = { handle() {} };
+// Fejringerne hentes ved siden af resten. Ændringer, der kommer imens, gemmes, til de er klar.
+let celebrations = null;
+let unplayed = null;
+let settled = false;    // siden er faldet til (første synk og en eventuel hilsen er overstået)
+let everSynced = false; // familiens fælles logbog er hentet mindst én gang, siden siden blev åbnet
+let welcome = null;     // hilsenen om den nye udgave, mens den står åben
 import('./celebrate.js')
-  .then(module => { celebrations = module.createCelebrations(ctx); })
+  .then(module => {
+    celebrations = module.createCelebrations(ctx);
+    const change = unplayed;
+    unplayed = null;
+    if (change) safely('fejringerne', () => celebrations.handle(change, store.getState()));
+    if (settled) safely('fejringerne', () => celebrations.resume());
+  })
   .catch(error => console.error('Fejringerne kunne ikke indlæses:', error));
 
 // En fejl i en visning må aldrig stoppe data eller de andre visninger.
@@ -121,22 +130,22 @@ function handleChange() {
     do {
       again = false;
       const state = store.getState();
+      const keys = achievementKeys(state);
       const local = origin === 'local';
       const news = local || primed;
-      const change = { ...describeChange(previous, state, seen), local, news };
+      const change = { ...describeChange(previous, state, previousKeys, keys), local, news };
       if (!news) change.achievements = [];
       previous = state;
-      remember(state);
-      const marks = change.achievements.filter(event => event.type === 'milestone').map(event => event.mark);
+      previousKeys = keys;
       // Visninger, der ikke er fremme (eller slet ikke bygget endnu), får ændringerne samlet, når de vises.
       for (const name of Object.keys(LOAD)) {
         if (name === active && views[name]) safely(`visningen ${name}`, () => views[name].update(state, change));
         else waiting[name] = mergeChanges(waiting[name], change);
       }
-      safely('fejringerne', () => celebrations.handle(change, state));
+      if (celebrations) safely('fejringerne', () => celebrations.handle(change, state));
+      else if (news) unplayed = mergeChanges(unplayed, change);
       paintMute(state);
-      // Den gamle version husker viste milepæle i selve tilstanden; hold den liste ved lige.
-      if (marks.some(mark => !state.celebrated.includes(mark))) actions.markCelebrated(marks);
+      if (welcome) safely('velkomsten', () => welcome.refresh(state, { synced: everSynced }));
     } while (again);
   } finally {
     handling = false;
@@ -149,15 +158,26 @@ const syncNode = $('#sync');
 const problemNode = $('#sync-problem');
 let lastAttempt = 0;
 
-function paintStatus({ phase, pending, rejected, lastSync }) {
-  const changes = plural(pending, 'ændring', 'ændringer');
-  syncNode.textContent = phase === 'syncing' ? `Synkroniserer…${pending ? ` ${changes} afventer` : ''}`
-    : phase === 'offline' ? `Offline · ${pending ? `${changes} afventer synkronisering · ` : ''}alt er gemt på denne enhed`
-    : phase === 'online' && lastSync ? `Familiens fælles logbog er synkroniseret kl. ${lastSync.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' })}`
-    : 'Starter…';
-  syncNode.className = `sync ${phase === 'online' ? 'ok' : phase}`;
+// Statuslinjen skifter ved hver gemning ("Synkroniserer…", "… synkroniseret kl."): det skal en
+// skærmlæser ikke have læst op oven i beskeden om bogen. Kun det, man skal vide, siges højt:
+// at ændringer venter, fordi enheden er offline, og at noget ikke kunne gemmes.
+const speaker = el('p', { class: 'sr-only', role: 'status' });
+document.body.append(speaker);
+let stranded = false;
+let lastRejected = 0;
+
+function paintStatus(status) {
+  const { phase, pending, rejected } = status;
+  syncNode.textContent = syncText(status);
+  // Et fuldt lager er ikke "alt i orden": lampen bliver gul som ved offline.
+  syncNode.className = `sync ${phase === 'online' ? (status.storageFull ? 'offline' : 'ok') : phase}`;
   problemNode.hidden = rejected === 0;
   problemNode.textContent = `⚠️ ${plural(rejected, 'ændring', 'ændringer')} kunne ikke gemmes i familiens fælles logbog endnu`;
+  const waiting = phase === 'offline' && pending > 0;
+  if (waiting && !stranded) speaker.textContent = syncNode.textContent;
+  if (rejected > lastRejected) speaker.textContent = problemNode.textContent;
+  stranded = waiting;
+  lastRejected = rejected;
 }
 
 function handleStatus(status) {
@@ -166,6 +186,10 @@ function handleStatus(status) {
   // Data-siden viser, hvad der venter på at blive sendt.
   for (const [name, view] of Object.entries(views)) safely(`visningen ${name}`, () => view.status?.(status));
   if (status.phase !== 'online') return;
+  if (!everSynced) {
+    everSynced = true;
+    if (welcome) safely('velkomsten', () => welcome.refresh(store.getState(), { synced: true }));
+  }
   if (!primed) {
     primed = true;
     prefs.set('primed', true);
@@ -186,9 +210,7 @@ addEventListener('offline', () => paintStatus({ ...store.status(), phase: 'offli
 const loadedAt = Date.now();
 function reloadIfStale() {
   if (Date.now() - loadedAt < STALE_AFTER || !navigator.onLine) return false;
-  if ($('dialog[open]')) return false;
-  const typing = $$('input, textarea').some(field => !['checkbox', 'radio', 'file', 'range'].includes(field.type) && field.value !== field.defaultValue);
-  if (typing) return false;
+  if ($('dialog[open]') || isTyping($$('input, textarea'))) return false;
   location.reload();
   return true;
 }
@@ -228,7 +250,33 @@ function showFailure(root, error) {
 
 const mounting = {};
 
+// Overskriften i den visning, der er fremme: hertil sendes fokus, når det, der havde fokus,
+// forsvinder (et ark, der lukkes ved fanebytte, eller beskeden nederst, der går væk).
+function viewHeading() {
+  const view = $(`#${active || 'home'}`);
+  if (!view) return null;
+  const target = $$('h2', view).find(heading => !heading.closest('[hidden]')) || view;
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  return target;
+}
+
+// Et ark hører til den side, det blev åbnet fra. Skifter adressen (fane, Tilbage, swipe — også
+// fra Hugos hylde til en anden), lukkes det med close(), så arkets egen oprydning kører, og
+// fokus ikke bliver i en skjult dialog. Historikken røres ikke.
+let shownRoute = '';
+function closeSheets() {
+  for (const dialog of $$('dialog.sheet[open]')) {
+    dialog.addEventListener('close', () => queueMicrotask(() => {
+      const focused = document.activeElement;
+      if (!focused || focused === document.body || !focused.isConnected || focused.closest('[hidden]')) viewHeading()?.focus({ preventScroll: true });
+    }), { once: true });
+    dialog.close();
+  }
+}
+
 function showView({ view, param }) {
+  if (`${view}/${param}` !== shownRoute) closeSheets();
+  shownRoute = `${view}/${param}`;
   if (view !== active) {
     if (views[active]) safely(`visningen ${active}`, () => views[active].hide());
     active = view;
@@ -276,25 +324,44 @@ const router = createRouter(showView);
 
 // En enhed, der har bøger liggende fra den gamle udgave, får én gang at vide, hvad der er nyt — og at
 // alt er fulgt med. Nye enheder har intet "før", og ?still=1 skal aldrig have en dialog i vejen.
+// Hilsenen venter på første synk: ellers kunne den vise for få bøger, som om nogle var blevet væk.
 function greet() {
-  if (still || prefs.get('welcomed')) return;
-  if (!visibleBooks(previous).length) {
-    prefs.set('welcomed', true);
+  if (still || prefs.get('welcomed') || !upgraded) {
+    if (!still && !upgraded) prefs.set('welcomed', true);
+    ready();
     return;
   }
   import('./welcome.js')
     .then(module => {
-      module.openWelcome(ctx);
+      welcome = module.openWelcome(ctx, { synced: everSynced, onClose: () => { welcome = null; ready(); } });
       prefs.set('welcomed', true);
     })
-    .catch(error => console.error('Velkomsten kunne ikke vises:', error));
+    .catch(error => {
+      console.error('Velkomsten kunne ikke vises:', error);
+      ready();
+    });
+}
+
+// Siden er faldet til: nu kan de fejringer, enheden skyldte fra sidst, komme.
+function ready() {
+  if (settled) return;
+  settled = true;
+  if (celebrations) safely('fejringerne', () => celebrations.resume());
+}
+
+// Første synk er forbi (lykkedes eller ej) — eller har taget for lang tid.
+let greeted = false;
+function settle() {
+  if (greeted) return;
+  greeted = true;
+  greet();
 }
 
 scatterStars($('#stars'));
 paintMute(previous);
 router.start();
-greet();
-sync();
+sync().then(settle, settle);
+setTimeout(settle, WELCOME_WAIT);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 // Når forsiden er på plads, hentes de øvrige visninger i baggrunden: fanerne skifter med det samme,
