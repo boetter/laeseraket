@@ -1,6 +1,7 @@
 import { emptyState, mergeOperations, validateOperation } from '../../src/state.js';
 import { LEGACY_BLOB_KEY, LEGACY_STORE, migrateLegacyState } from '../../src/legacy.js';
 import { MAX_OPERATION_BYTES } from '../../src/config.js';
+import { buildPack, countPackable, OPERATION_PREFIX, PACK_MAX_BYTES, PACK_MIN_NEW, packedCopy, readPack, writePack } from './pack.mjs';
 
 export const STORE_NAME = 'familie-laeseraket-v2';
 // Grænsen bor i src/config.js, så klienten aldrig gemmer noget, serveren vil afvise.
@@ -107,15 +108,38 @@ async function mapWithConcurrency(items, limit, task) {
   return results;
 }
 
-export async function handleState(request, { getStore }) {
+// packMaxBytes kan kun sættes af tests, så pakkens loft kan prøves uden megabytes af data.
+export async function handleState(request, { getStore, packMaxBytes = PACK_MAX_BYTES }) {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   const store = getStore(STORE_NAME);
-  const { blobs } = await store.list({ prefix: 'operations/' });
+  const { blobs } = await store.list({ prefix: OPERATION_PREFIX });
   // Alle operationer læses: nøglerne er tilfældige UUID'er, så en afskæring ville skjule tilfældige bøger.
-  const operations = await mapWithConcurrency(blobs, READ_CONCURRENCY, blob => store.get(blob.key, { type: 'json' }));
+  // De, der allerede ligger i pakken med samme etag, læses derfra i stedet for én for én.
+  const pack = await readPack(store);
+  const entries = blobs.map(blob => {
+    const operation = packedCopy(pack, blob);
+    return { blob, operation, packed: operation !== undefined };
+  });
+  const unpacked = entries.filter(entry => !entry.packed);
+  await mapWithConcurrency(unpacked, READ_CONCURRENCY, async entry => {
+    entry.operation = await store.get(entry.blob.key, { type: 'json' });
+  });
+  // Først når alt er læst uden fejl: en fejlende læsning fejler hele svaret som hidtil, og
+  // så skrives der heller ingen pakke.
+  // Og kun når den nye pakke sparer mindst PACK_MIN_NEW læsninger mere end den gamle — ellers
+  // ville hver GET skrive megabytes uden gevinst, når loftet først er nået.
+  if (countPackable(unpacked, tooDeep) >= PACK_MIN_NEW) {
+    const { pack: next, gain } = buildPack(entries, { tooDeep, maxBytes: packMaxBytes });
+    if (gain >= PACK_MIN_NEW) await writePack(store, next);
+  }
+  // Samme operationer i samme (listningens) rækkefølge som uden pakke — rækkefølgen
+  // afgør uafgjorte createdAt i sammenfoldningen.
+  const operations = entries.map(entry => entry.operation);
   // En for dyb operation, der allerede ligger i lageret, springes over, så den ikke kan
   // tage hele familiens logbog med sig i faldet.
   const usable = operations.filter(operation => operation && !tooDeep(operation));
   const state = mergeOperations(usable, await baseState(getStore));
-  return json(state);
+  // Kun til fejlsøgning: hvor mange af de listede operationer kom fra pakken? Svarets krop
+  // er den samme med og uden pakke, så det her er det eneste sted, pakken kan ses udefra.
+  return json(state, 200, { 'x-operations-packed': `${entries.length - unpacked.length}/${entries.length}` });
 }

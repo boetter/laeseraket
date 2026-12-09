@@ -225,7 +225,7 @@ test('GET state læser alle 1.500 operationer med begrænset samtidighed', async
   assert.equal(totals(state.books).total, operations.reduce((sum, op) => sum + op.book.pages, 0));
   assert.ok(peak <= READ_CONCURRENCY, `højst ${READ_CONCURRENCY} samtidige læsninger, men var ${peak}`);
   assert.ok(peak > 1, 'læsningerne skal stadig ske parallelt');
-  assert.equal(reads, 1501, 'alle operationer plus v1-basen');
+  assert.equal(reads, 1502, 'alle operationer plus pakken og v1-basen');
 });
 
 test('GET state skærer ikke ældre operationer fra, heller ikke ud over 5.000', async () => {
