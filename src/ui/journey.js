@@ -1,10 +1,11 @@
 // Rumrejsen på forsiden. Forsiden taler kun med dette modul: det viser 3D-scenen, når enheden
 // kan, og ellers "banen" i 2D — den visning, familien har brugt siden august.
 //
-//   const journey = createJourney(container, { share, marks, mode: 'auto' });
+//   const journey = createJourney(container, { share, marks, mode: 'auto', mapContainer });
 //   await journey.ready;          // '3d' | '2d', når der er et rigtigt billede på skærmen
 //
-// Containerens størrelse kommer fra sidens CSS; rejsen ændrer den aldrig.
+// Containerens størrelse kommer fra sidens CSS; rejsen ændrer den aldrig. mapContainer (valgfri)
+// er et tomt element under scenen, som rejsen fylder med rejsekortet, når containeren er smal.
 
 const READY_TIMEOUT_MS = 8000;
 const CONTEXT_LOSS_TIMEOUT_MS = 4000;
@@ -12,6 +13,8 @@ const FADE_MS = 400;
 const TRACK_FLIGHT_MS = 1200;
 const SAY_MS = 1800;
 const BOOST_MS = 1200;
+// Bredere end dette kan scenen selv vise hele vejen, og rejsekortet er overflødigt.
+const MAP_MAX_WIDTH = 640;
 
 let svgCounter = 0;
 
@@ -100,8 +103,11 @@ function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap 
   const planet = element('div', 'track-planet', [flag]);
   const prizeLabel = element('div', 'track-prize-label', [goalLabel]);
   const planetWrap = element('div', 'track-planet-wrap', [planet, prizeLabel]);
-  const rocketArt = element('div', 'track-rocket-art', [rocketSvg()]);
-  const rocket = element('div', 'track-rocket', [rocketArt]);
+  const rocketArt = element('span', 'track-rocket-art', [rocketSvg()]);
+  // En rigtig knap, så tastatur og kontakt-styring også kan give raketten fart.
+  const rocket = element('button', 'track-rocket', [rocketArt]);
+  rocket.type = 'button';
+  rocket.setAttribute('aria-label', 'Giv raketten fart');
   track.append(dash, fill, start, markLayer, planetWrap, rocket);
   frame.append(track);
 
@@ -169,7 +175,7 @@ function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap 
   // Den gamle "flyer": guldtekst, der svæver op fra raketten.
   function say(text) {
     rocket.querySelector('.track-flyer')?.remove();
-    const flyer = element('div', 'track-flyer', [String(text ?? '')]);
+    const flyer = element('span', 'track-flyer', [String(text ?? '')]);
     rocket.prepend(flyer);
     if (motion) {
       later(() => flyer.remove(), SAY_MS);
@@ -221,6 +227,78 @@ function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap 
   return { node: frame, setShare, setMarks: (next) => renderMarks(next), boost, say, celebrate, setPaused, destroy };
 }
 
+// --- Rejsekortet: hele turen på én stribe --------------------------------------
+//
+// På en smal skærm følger 3D-kameraet raketten tæt, så barnet aldrig ser hele vejen eller præmien.
+// Kortet under scenen viser hele turen på én gang og flytter sin lille raket i takt med den store.
+
+// Samme flyvetid og kurve som raketten i scenen (scene.js: setShare) og på 2D-banen.
+function flightMs(mode, distance) {
+  return mode === '3d' ? Math.round(Math.min(3.2, 1.3 + distance * 9) * 1000) : TRACK_FLIGHT_MS;
+}
+
+function createMap(host, { share, marks, startLabel, goalLabel, motion }) {
+  const fill = element('i', 'journey-map__fill');
+  const rocket = element('span', 'journey-map__rocket', [rocketSvg()]);
+  const stopLayer = element('div', 'journey-map__stops');
+  const start = mapStop('journey-map__stop--start', 0, startLabel);
+  const goal = mapStop('journey-map__stop--goal', 1, goalLabel, '🎁');
+  const rail = element('div', 'journey-map__rail', [fill, stopLayer, rocket]);
+  host.classList.add('journey-map');
+  host.classList.toggle('journey-map--static', !motion);
+  host.setAttribute('aria-hidden', 'true');
+  host.replaceChildren(rail);
+
+  let shown = share;
+  let markStops = [];
+
+  function mapStop(modifier, at, label, face = '') {
+    const node = element('div', modifier ? `journey-map__stop ${modifier}` : 'journey-map__stop', [element('i', '', face ? [face] : []), element('small', '', [label])]);
+    node.style.setProperty('--at', String(at));
+    return node;
+  }
+
+  // Det nåede er guld med flueben; det næste stoppested blinker blidt, så man ved, hvor man skal hen.
+  function paintStops() {
+    const next = markStops.find((entry) => !entry.reached);
+    for (const entry of markStops) {
+      entry.node.classList.toggle('is-done', entry.reached);
+      entry.node.classList.toggle('is-next', entry === next);
+    }
+    goal.classList.toggle('is-next', !next && shown < 1);
+    goal.classList.toggle('is-done', shown >= 1);
+  }
+
+  // Siden kalder ved hver ændring: stoppestederne bygges kun om, når de flytter sig — ellers ville
+  // det blide blink starte forfra hver gang.
+  function setMarks(next) {
+    const sameLayout = next.length === markStops.length
+      && next.every((mark, index) => Math.abs(mark.share - markStops[index].share) < 1e-6 && mark.label === markStops[index].label);
+    if (!sameLayout) {
+      markStops = next.map((mark) => ({ node: mapStop('', mark.share, mark.label), share: mark.share, label: mark.label }));
+      stopLayer.replaceChildren(start, ...markStops.map((entry) => entry.node), goal);
+    }
+    next.forEach((mark, index) => {
+      markStops[index].reached = mark.reached;
+    });
+    paintStops();
+  }
+
+  function setShare(value, { animate, mode }) {
+    const ms = animate && motion ? flightMs(mode, Math.abs(value - shown)) : 0;
+    rail.style.setProperty('--map-ms', `${ms}ms`);
+    rail.classList.toggle('journey-map__rail--track', mode !== '3d');
+    rail.style.setProperty('--map-share', String(value));
+    rail.classList.toggle('journey-map__rail--arrived', value >= 1);
+    shown = value;
+    paintStops();
+  }
+
+  setMarks(marks);
+  setShare(share, { animate: false, mode: 'loading' });
+  return { setShare, setMarks };
+}
+
 // --- Værten ------------------------------------------------------------------
 
 export function createJourney(container, options = {}) {
@@ -233,10 +311,21 @@ export function createJourney(container, options = {}) {
     reducedMotion: false,
     still: false,
     onRocketTap: () => {},
+    mapContainer: null,
     ...options
   };
   const motion = !settings.reducedMotion && !settings.still;
   const latest = { share: clamp01(settings.share), marks: normalizeMarks(settings.marks) };
+  const mapContainer = settings.mapContainer;
+  const map = mapContainer
+    ? createMap(mapContainer, { ...latest, startLabel: settings.startLabel, goalLabel: settings.goalLabel, motion })
+    : null;
+  const showMapFor = (width) => {
+    if (mapContainer) {
+      mapContainer.hidden = width > MAP_MAX_WIDTH;
+    }
+  };
+  showMapFor(container.clientWidth);
 
   let current = 'loading';
   let destroyed = false;
@@ -270,6 +359,9 @@ export function createJourney(container, options = {}) {
   const sizeObserver = new ResizeObserver((entries) => {
     const box = entries[entries.length - 1].contentRect;
     hasSize = box.width > 0 && box.height > 0;
+    if (hasSize) {
+      showMapFor(box.width);
+    }
     if (hasSize && readyTimeoutDue) {
       readyTimeoutDue = false;
       armReadyTimer();
@@ -476,6 +568,8 @@ export function createJourney(container, options = {}) {
       }
       latest.share = clamp01(share);
       const receiver = target();
+      // Under indlæsningen springer scenen til tallet, når den kommer — så kortet gør det samme.
+      map?.setShare(latest.share, { animate: animate && Boolean(receiver), mode: current });
       return receiver ? receiver.setShare(latest.share, { animate }) : Promise.resolve();
     },
     setMarks(marks) {
@@ -483,6 +577,7 @@ export function createJourney(container, options = {}) {
         return;
       }
       latest.marks = normalizeMarks(marks);
+      map?.setMarks(latest.marks);
       target()?.setMarks(latest.marks);
     },
     boost() {
@@ -515,6 +610,11 @@ export function createJourney(container, options = {}) {
       sizeObserver.disconnect();
       container.replaceChildren();
       container.classList.remove(...hostClasses);
+      if (mapContainer) {
+        mapContainer.replaceChildren();
+        mapContainer.classList.remove('journey-map', 'journey-map--static');
+        mapContainer.hidden = true;
+      }
     }
   };
 }

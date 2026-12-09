@@ -15,6 +15,8 @@ import { createHero } from './home-hero.js';
 import { CHEERS, journeyMarks, launchPlan, remainingPages, shareOf } from './home-logic.js';
 
 const BURST_DELAY = 900;
+const RIDE_LABEL = 'Flyv med 🚀';
+const RIDING_LABEL = 'Flyver… 🚀';
 
 export function mountHome(root, ctx) {
   const motion = () => !ctx.reducedMotion() && !ctx.still;
@@ -36,14 +38,18 @@ export function mountHome(root, ctx) {
   /* ---------- rumrejsen ---------- */
 
   const stage = el('div', { id: 'journey', class: 'journey__stage' });
+  // Rejsekortet under scenen: rejsen selv fylder det og viser det kun på smalle skærme.
+  const map = el('div', { class: 'journey__map', hidden: true });
   const remaining = el('p', { id: 'remaining', class: 'journey__remaining' });
   const prizeText = el('span', { class: 'home-prize__text' });
   const prize = el('button', { type: 'button', class: 'btn prize', onClick: () => openPrize(ctx) }, ['🎁 ', prizeText]);
-  const ride = el('button', { type: 'button', class: 'btn btn--ghost', hidden: true, onClick: rideAlong }, 'Flyv med 🚀');
+  const ride = el('button', { type: 'button', class: 'btn btn--ghost journey__ride', hidden: true, onClick: rideAlong }, RIDE_LABEL);
   const addButton = el('button', { type: 'button', class: 'btn btn--primary', onClick: () => add.focus(motion()) }, '＋ Ny bog læst');
+  const actions = el('div', { class: 'journey__actions journey__actions--solo' }, [addButton, prize, ride]);
   const journeySection = el('section', { class: 'journey', 'aria-label': 'Rumrejsen' }, [
     stage,
-    el('div', { class: 'journey__bar' }, [remaining, el('div', { class: 'journey__actions' }, [addButton, prize, ride])])
+    map,
+    el('div', { class: 'journey__bar' }, [remaining, actions])
   ]);
 
   let journey = null;
@@ -66,6 +72,7 @@ export function mountHome(root, ctx) {
       mode: ctx.journeyMode(),
       reducedMotion: ctx.reducedMotion(),
       still: ctx.still,
+      mapContainer: map,
       onRocketTap
     });
     journey = created;
@@ -74,26 +81,37 @@ export function mountHome(root, ctx) {
       if (journey !== created) return;
       // Kom der flere sider imens, flyver den bare videre til det nyeste tal.
       if (fly) created.setShare(shareOf(total), { animate: true });
-      ride.hidden = !created.canRide();
+      showRide(created.canRide());
     });
   }
 
+  // Uden "Flyv med" (2D-banen) får præmie-knappen hele rækken på telefonen.
+  function showRide(visible) {
+    ride.hidden = !visible;
+    actions.classList.toggle('journey__actions--solo', !visible);
+  }
+
+  // Under turen er knappen slået fra med aria-disabled i stedet for disabled: så bliver fokus
+  // siddende på den, og tastaturet står samme sted, når turen er forbi. Turen står stille, mens
+  // forsiden er skjult, og fortsætter, når man kommer tilbage.
   async function rideAlong() {
     if (riding || !journey?.canRide()) return;
     riding = true;
-    ride.disabled = true;
+    ride.setAttribute('aria-disabled', 'true');
+    ride.textContent = RIDING_LABEL;
     try {
       await journey.ride();
     } finally {
       riding = false;
-      ride.disabled = false;
+      ride.removeAttribute('aria-disabled');
+      ride.textContent = RIDE_LABEL;
     }
   }
 
   const unsubscribe = ctx.prefs.subscribe(key => {
     if (key !== 'journeyMode') return;
     journey?.destroy();
-    ride.hidden = true;
+    showRide(false);
     startJourney({ entrance: false });
   });
 

@@ -67,7 +67,8 @@ export function writeShell(root = ROOT) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--write')) {
-    console.log(`✓ sw.js har nu ${writeShell().length} filer i SHELL. Husk at tælle CACHE-navnet én op.`);
+    // CACHE-navnet skal ikke røres: byggescriptet stempler det med et fingeraftryk af alle filer.
+    console.log(`✓ sw.js har nu ${writeShell().length} filer i SHELL.`);
   } else {
     const wanted = shellFiles();
     const listed = readShell();

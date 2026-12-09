@@ -12,6 +12,16 @@ export function createHero(ctx) {
   const node = el('section', { class: 'hero' }, [sub, chips, empty]);
   let chipSignature = '';
 
+  // På telefonen er mærkaterne én række, man kan skubbe sidelæns. En blød fade ved den kant,
+  // hvor der er mere at se, fortæller barnet, at rækken fortsætter.
+  function paintFade() {
+    const more = chips.scrollWidth - chips.clientWidth;
+    chips.classList.toggle('hero__chips--more-start', more > 1 && chips.scrollLeft > 1);
+    chips.classList.toggle('hero__chips--more-end', more > 1 && chips.scrollLeft < more - 1);
+  }
+  chips.addEventListener('scroll', paintFade, { passive: true });
+  new ResizeObserver(paintFade).observe(chips);
+
   function chipNode(entry) {
     if (!entry.action) return chip(entry.text, entry.variant);
     return el('button', { type: 'button', class: `chip chip--${entry.variant} home-chip`, onClick: () => ctx.navigate('shelf') }, entry.text);
@@ -29,6 +39,7 @@ export function createHero(ctx) {
       if (signature !== chipSignature) {
         chipSignature = signature;
         chips.replaceChildren(...list.map(chipNode));
+        paintFade();
       }
       empty.hidden = family.bookCount > 0;
     }

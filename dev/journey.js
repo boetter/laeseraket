@@ -25,6 +25,7 @@ function marksFor(value) {
 const page = document.getElementById('dev-page');
 const wrap = document.getElementById('dev-wrap');
 const stage = document.getElementById('stage');
+const mapHost = document.getElementById('map');
 const panel = document.getElementById('panel');
 const slider = document.getElementById('share');
 const shareOut = document.getElementById('share-out');
@@ -36,6 +37,9 @@ wrap.style.width = 'max-content';
 stage.style.position = 'relative';
 stage.style.width = `${width}px`;
 stage.style.height = `${height}px`;
+// Rejsekortet vises kun, når scenen er smal (fx ?w=390).
+mapHost.style.width = `${width}px`;
+mapHost.style.marginTop = '8px';
 if (startHidden) {
   wrap.style.display = 'none';
 }
@@ -73,6 +77,7 @@ const journey = createJourney(stage, {
   mode,
   reducedMotion,
   still,
+  mapContainer: mapHost,
   onRocketTap: () => {
     window.__rocketTaps += 1;
   }

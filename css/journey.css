@@ -226,9 +226,25 @@
   left: calc(var(--track-left) + var(--track-span) * var(--track-share));
   z-index: 5;
   margin-left: -14px;
+  padding: 0;
+  border: 0;
+  border-radius: 40px;
+  background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: left 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Knappen er raketten selv: kun tastaturet får en ring, så mus og finger bare ser legetøjet. */
+.track-rocket:focus-visible {
+  outline: 3px solid var(--gold, #FFC94D);
+  outline-offset: 4px;
+}
+
+.track-rocket-art {
+  display: block;
 }
 
 .track-rocket-art svg {
@@ -389,7 +405,253 @@
   }
 }
 
+/* ==========================================================================
+   Rejsekortet: hele turen på én glasstribe under scenen (kun på smalle skærme).
+   Start ● ── 5.000 ── 10.000 ── 15.000 ── 🎁, med raketten lige over sporet.
+   ========================================================================== */
+.journey-map {
+  padding: 6px 24px 4px 20px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015)),
+    rgba(9, 13, 34, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 0 rgba(3, 5, 16, 0.6), 0 10px 22px rgba(3, 5, 16, 0.4);
+}
+
+.journey-map[hidden] {
+  display: none;
+}
+
+.journey-map__rail {
+  --map-share: 0;
+  --map-ms: 0ms;
+  --map-ease: cubic-bezier(0.65, 0, 0.35, 1);
+  position: relative;
+  height: 8px;
+  margin: 20px 0 25px;
+  border-radius: 999px;
+  background: rgba(4, 7, 22, 0.8);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.7), inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* 2D-banens raket flyver med en anden kurve; kortet følger den, der er på skærmen. */
+.journey-map__rail--track {
+  --map-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Det tilbagelagte stykke: samme glødende, orange spor som bag den store raket. */
+.journey-map__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--map-share) * 100%);
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(255, 107, 53, 0.45), var(--accent-2, #FF8E53) 70%, #FFD29A);
+  box-shadow: 0 0 12px rgba(255, 107, 53, 0.7);
+  transition: width var(--map-ms) var(--map-ease);
+}
+
+/* Sporets glødende spids lige under raketten. */
+.journey-map__fill::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #FFF4E0;
+  box-shadow: 0 0 10px 3px rgba(255, 170, 90, 0.9);
+  transform: translateY(-50%);
+}
+
+.journey-map__stops {
+  position: absolute;
+  inset: 0;
+}
+
+.journey-map__stop {
+  --at: 0;
+  position: absolute;
+  left: calc(var(--at) * 100%);
+  top: 50%;
+  display: grid;
+  justify-items: center;
+  transform: translate(-50%, -8px);
+}
+
+/* Et stoppested: en lille mørk planet med lys kant. */
+.journey-map__stop i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font: 700 10px/1 var(--display, 'Fredoka', system-ui, sans-serif);
+  font-style: normal;
+  color: #2B1C00;
+  background: radial-gradient(circle at 35% 30%, #3A4690, #1B2450 60%, #0E1434);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.28), 0 2px 0 rgba(3, 5, 16, 0.7);
+}
+
+.journey-map__stop small {
+  position: absolute;
+  top: 21px;
+  font: 600 11.5px/1 var(--display, 'Fredoka', system-ui, sans-serif);
+  white-space: nowrap;
+  color: var(--faint, #8C97C4);
+}
+
+/* Nået: en guldmønt med flueben. */
+.journey-map__stop.is-done i {
+  background: radial-gradient(circle at 32% 26%, #FFF0B8, #FFC94D 52%, #C98A12);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5), 0 2px 0 #7E5206, 0 0 10px rgba(255, 201, 77, 0.6);
+}
+
+.journey-map__stop.is-done i::after {
+  content: '✓';
+}
+
+.journey-map__stop.is-done small {
+  color: var(--gold, #FFC94D);
+}
+
+/* Det næste stoppested: en blød, pulserende ring — dér skal vi hen. */
+.journey-map__stop.is-next i {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.75), 0 2px 0 rgba(3, 5, 16, 0.7);
+  animation: journey-map-next 1.8s ease-out infinite;
+}
+
+.journey-map__stop.is-next small {
+  color: var(--ink, #F4F6FF);
+}
+
+/* Start: den grønne hjemplanet (som på 2D-banen). Navnet står inde over kortet. */
+.journey-map__stop--start {
+  transform: translate(-50%, -9px);
+}
+
+.journey-map__stop--start i,
+.journey-map__stop--start.is-done i {
+  width: 18px;
+  height: 18px;
+  background: radial-gradient(circle at 35% 30%, #7DE8A4, #2E9E6B 55%, #1C5E45);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35), 0 2px 0 #12402F;
+}
+
+.journey-map__stop--start small {
+  top: 22px;
+  left: -4px;
+}
+
+/* Præmien: en violet planet med gaven på. */
+.journey-map__stop--goal {
+  transform: translate(-50%, -13px);
+}
+
+.journey-map__stop--goal i,
+.journey-map__stop--goal.is-done i {
+  width: 26px;
+  height: 26px;
+  font-size: 14px;
+  background: radial-gradient(circle at 35% 30%, var(--violet-2, #B79CFF), var(--violet, #7C5CFF) 55%, var(--violet-deep, #4630A8));
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.3), 0 2px 0 #2A1C70, 0 0 14px rgba(124, 92, 255, 0.6);
+}
+
+.journey-map__stop--goal.is-done i::after {
+  content: none;
+}
+
+.journey-map__stop--goal small {
+  top: 26px;
+  right: -6px;
+  color: var(--violet-2, #B79CFF);
+}
+
+.journey-map__stop--goal.is-next i {
+  animation: journey-map-goal 1.8s ease-out infinite;
+}
+
+/* Den lille raket flyver lige over sporet, så stoppestederne under den stadig kan ses. Ved start
+   står halen ved hjemplaneten (ikke ude over kanten); efter de første procent sidder næsen ved
+   sporets spids. */
+.journey-map__rocket {
+  position: absolute;
+  left: calc(var(--map-share) * 100%);
+  bottom: 4px;
+  z-index: 2;
+  width: 38px;
+  margin-left: calc(-8px - 21px * min(1, var(--map-share) * 10));
+  pointer-events: none;
+  transition: left var(--map-ms) var(--map-ease), margin-left var(--map-ms) var(--map-ease), bottom var(--map-ms) var(--map-ease);
+}
+
+/* Fremme: raketten lægger til lige ved præmieplaneten, som lyser af guld. */
+.journey-map__rail--arrived .journey-map__rocket {
+  bottom: 2px;
+  margin-left: -46px;
+}
+
+.journey-map__stop--goal.is-done i {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45), 0 2px 0 #2A1C70, 0 0 0 3px var(--gold, #FFC94D), 0 0 18px rgba(255, 201, 77, 0.8);
+}
+
+.journey-map__stop--goal.is-done small {
+  color: var(--gold, #FFC94D);
+}
+
+.journey-map__rocket svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(255, 107, 53, 0.55));
+  transform: rotate(-8deg);
+  animation: journey-map-bob 2.6s ease-in-out infinite;
+}
+
+.journey-map--static *,
+.journey-map--static *::before,
+.journey-map--static *::after {
+  animation: none;
+  transition: none;
+}
+
+@keyframes journey-map-next {
+  0% {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.75), 0 2px 0 rgba(3, 5, 16, 0.7), 0 0 0 0 rgba(255, 201, 77, 0.65);
+  }
+  70%,
+  100% {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.75), 0 2px 0 rgba(3, 5, 16, 0.7), 0 0 0 9px rgba(255, 201, 77, 0);
+  }
+}
+
+@keyframes journey-map-goal {
+  0% {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.3), 0 2px 0 #2A1C70, 0 0 0 0 rgba(183, 156, 255, 0.75);
+  }
+  70%,
+  100% {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.3), 0 2px 0 #2A1C70, 0 0 0 11px rgba(183, 156, 255, 0);
+  }
+}
+
+@keyframes journey-map-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-8deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .journey-map *,
+  .journey-map *::before,
+  .journey-map *::after,
   .journey-loading,
   .track-frame *,
   .track-frame *::before,
