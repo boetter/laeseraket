@@ -254,8 +254,10 @@ const COMPACT_BELOW = 520;
 // til både telefon og stor skærm. Hver hylde er en række + en hyldeplade.
 // nodes: elementer fra spine() eller cover(); andre elementer kan angive deres bredde i data-width.
 // covers: true for forside-ud-rækker. label: tekst eller elementer til skiltet under hylden.
-export function shelfRows(nodes, { covers = false, label = '', empty = '' } = {}) {
-  const host = el('div', { class: 'shelf' });
+// name: hyldens navn for skærmlæsere. Skiltet står under bøgerne, men en skærmlæser skal høre
+// "Har læst", før den møder bøgerne — så hylden bliver en gruppe med navnet, og skiltet tier.
+export function shelfRows(nodes, { covers = false, label = '', empty = '', name = '' } = {}) {
+  const host = el('div', { class: 'shelf', role: name ? 'group' : null, 'aria-label': name || null, tabindex: name ? '-1' : null });
   // Bredden måles på en linje uden højde. Reolen selv skifter højde, hver gang den bygges om,
   // så en måler på den ville udløse sig selv — det melder browseren som en fejl i konsollen.
   const ruler = el('div', { class: 'shelf__ruler', 'aria-hidden': 'true' });
@@ -279,14 +281,17 @@ export function shelfRows(nodes, { covers = false, label = '', empty = '' } = {}
     const signature = `${compact}:${rows.map(row => row.length).join(',')}`;
     if (signature === lastSignature) return;
     lastSignature = signature;
+    // Bøgerne flyttes til nye rækker: den, der har fokus, skal beholde det (fx lige efter et ark er lukket).
+    const focused = host.contains(document.activeElement) ? document.activeElement : null;
     host.classList.toggle('shelf--compact', compact);
     const parts = [];
     rows.forEach((row, index) => {
       const content = row.length ? row : [el('p', { class: 'shelf__empty' }, empty)];
       parts.push(el('div', { class: `shelf__row${covers ? ' shelf__row--covers' : ''}` }, content));
-      parts.push(el('div', { class: 'shelf__plank' }, index === rows.length - 1 && label ? el('span', { class: 'shelf__label' }, label) : null));
+      parts.push(el('div', { class: 'shelf__plank' }, index === rows.length - 1 && label ? el('span', { class: 'shelf__label', 'aria-hidden': name ? 'true' : null }, label) : null));
     });
     host.replaceChildren(ruler, ...parts);
+    if (focused && focused !== document.activeElement && host.contains(focused)) focused.focus({ preventScroll: true });
   }
 
   layout(320); // smal start, så reolen aldrig presser siden bredere; ResizeObserver retter til den rigtige bredde
@@ -300,8 +305,12 @@ export function shelfRows(nodes, { covers = false, label = '', empty = '' } = {}
 // arket og via close(); fokus sendes tilbage til det element, der åbnede det.
 //   content / actions: elementer — eller en funktion, der får { dialog, close } og returnerer dem.
 //   onSubmit(form, { dialog, close }): gør arket til en formular; knappen med type="submit" sender.
+//   focus({ dialog }): den knap, der skal have fokus, når arket åbner — aldrig en, der sletter noget:
+//     Enter, Enter på en bog må ikke smide den ud. Uden focus får formularens første felt det.
+//   fallback(): hvor fokus skal hen, når arket lukker, og det, der åbnede det, er væk (fx en slettet
+//     bog) — ellers ryger fokus helt op til toppen af siden.
 let sheets = 0;
-export function openSheet({ title, lead = '', content = [], actions = [], className = '', onSubmit = null, onClose = () => {} }) {
+export function openSheet({ title, lead = '', content = [], actions = [], className = '', onSubmit = null, onClose = () => {}, focus = null, fallback = null }) {
   const opener = document.activeElement;
   const id = `sheet-title-${++sheets}`;
   const dialog = el('dialog', { class: `sheet${className ? ` ${className}` : ''}`, 'aria-labelledby': id });
@@ -332,10 +341,17 @@ export function openSheet({ title, lead = '', content = [], actions = [], classN
   dialog.addEventListener('close', () => {
     dialog.remove();
     onClose();
-    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    // Safari giver ikke en knap fokus, når man trykker på den: så var det <body>, der "åbnede" arket.
+    const target = opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : fallback?.();
+    if (!(target instanceof HTMLElement)) return;
+    // Safari nægter at give fokus til en knap, der lige er bygget (fx bogen, der netop kom på hylden),
+    // før siden er tegnet færdig: målingen tvinger den til det først.
+    void target.offsetWidth;
+    target.focus(target === opener ? {} : { preventScroll: true });
   });
   document.body.append(dialog);
   dialog.showModal();
+  focus?.(api)?.focus();
   return api;
 }
 

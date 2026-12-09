@@ -21,12 +21,12 @@ module.exports = {
     const before = helpers.serverOperations(server).length;
     const title = 'Brødrene Løvehjerte';
 
-    // Ingen læser er valgt på forhånd, så knappen er slået fra.
-    assert.equal(await page.isDisabled('.add__submit'), true);
+    // Ingen læser er valgt på forhånd, så knappen ser slukket ud (aria-disabled; S46 viser, hvad et tryk siger).
+    assert.equal(await page.getAttribute('.add__submit', 'aria-disabled'), 'true');
     await page.click('.add [data-value="hugo"]');
     await page.fill('#add-form [name="title"]', title);
     await page.fill('#add-form [name="pages"]', '250');
-    assert.equal(await page.isDisabled('.add__submit'), false);
+    assert.equal(await page.getAttribute('.add__submit', 'aria-disabled'), 'false');
     await page.click('.add__submit');
 
     await waitValue(page, expected.total + 250);

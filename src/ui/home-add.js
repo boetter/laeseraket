@@ -7,7 +7,7 @@ import { readerStats } from '../derive.js';
 import { el, today } from './dom.js';
 import { cover, field, reactionPick, readerPick } from './kit.js';
 import { undoAdd } from './sheets.js';
-import { canSubmit, chipFill, matchShelfTitle, readerName, shelfSuggestions } from './home-logic.js';
+import { addedText, chipFill, followToday, hasSameTitle, keepsLink, matchShelfTitle, missingField, readerName, shelfCandidates, shelfSuggestions } from './home-logic.js';
 
 const avatarsOf = state => Object.fromEntries(Object.entries(state.profiles || {}).map(([id, profile]) => [id, profile?.avatar || '']));
 
@@ -29,6 +29,7 @@ export function createAddCard(ctx, { afterAdd }) {
   let linkedId = '';
   let pagesFromChip = false;
   let suggestions = [];
+  let candidates = [];   // alle læserens hyldebøger — en titel kobles også til dem, der ikke vises
   let suggestionSignature = '';
   let dirty = false;
 
@@ -38,10 +39,13 @@ export function createAddCard(ctx, { afterAdd }) {
     title: el('input', { name: 'title', maxlength: '160', required: true, autocomplete: 'off', placeholder: 'Fx Mumitroldene og den store oversvømmelse' }),
     author: el('input', { name: 'author', maxlength: '120', autocomplete: 'off' }),
     pages: el('input', { name: 'pages', type: 'number', inputmode: 'numeric', min: '1', max: '10000', required: true, placeholder: '180' }),
-    date: el('input', { name: 'date', type: 'date', required: true, value: today() }),
+    date: el('input', { name: 'date', type: 'date', required: true, value: today(), max: today() }),
     comment: el('input', { name: 'comment', maxlength: '500', autocomplete: 'off', placeholder: 'Den bedste bog i år!' })
   };
-  const submit = el('button', { type: 'submit', class: 'btn btn--primary btn--big btn--block add__submit', disabled: true }, 'Send siderne afsted 🚀');
+  // Knappen slås aldrig fra: et barn, der trykker, skal få at vide, hvad der mangler. Den ser bare
+  // slukket ud (aria-disabled), indtil alt er udfyldt.
+  const submit = el('button', { type: 'submit', class: 'btn btn--primary btn--big btn--block add__submit', 'aria-disabled': 'true', 'aria-describedby': 'add-missing' }, 'Send siderne afsted 🚀');
+  const missing = el('p', { id: 'add-missing', class: 'add__missing', role: 'alert', hidden: true });
   const later = el('button', { type: 'button', class: 'linklike home-add__later' }, 'Læg bogen på din boghylde');
   const shelfBox = el('div', { class: 'add__shelf', hidden: true });
   const form = el('form', { id: 'add-form', novalidate: true }, [
@@ -54,6 +58,7 @@ export function createAddCard(ctx, { afterAdd }) {
       field('Kommentar', inputs.comment, { hint: '(valgfri)', full: true })
     ]),
     submit,
+    missing,
     el('p', { class: 'add__later' }, ['Ikke færdig endnu? ', later])
   ]);
   const node = el('article', { class: 'card add' }, [
@@ -74,7 +79,39 @@ export function createAddCard(ctx, { afterAdd }) {
     comment: inputs.comment.value,
     emoji: reaction.value
   });
-  const paintSubmit = () => { submit.disabled = !canSubmit(values()); };
+  // Linjen ved knappen forsvinder, så snart det, den beder om, er gjort — også selv om noget andet
+  // stadig mangler: har barnet valgt en læser, må der ikke blive stående "Vælg først, hvem der har
+  // læst bogen". Det næste, der mangler, siges ved næste tryk på knappen.
+  let asked = '';   // det felt, linjen taler om lige nu
+  function paintSubmit() {
+    const gap = missingField(values(), today());
+    submit.setAttribute('aria-disabled', String(Boolean(gap)));
+    if (!asked) return;
+    if (gap && gap.field === asked) {
+      if (missing.textContent !== gap.message) missing.textContent = gap.message;
+      return;
+    }
+    asked = '';
+    missing.hidden = true;
+    missing.textContent = '';
+  }
+
+  function showMissing(gap) {
+    asked = gap.field;
+    missing.textContent = gap.message;
+    missing.hidden = false;
+    const target = gap.field === 'reader' ? who.node.querySelector('button') : inputs[gap.field];
+    target?.focus();
+  }
+
+  // Datofeltet viser dagen i dag, som den er nu — ikke dagen, siden blev hentet.
+  function freshDate() {
+    const next = followToday(inputs.date, today());
+    inputs.date.defaultValue = next.defaultValue;
+    inputs.date.value = next.value;
+    inputs.date.max = next.max;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) freshDate(); });
 
   /* ---------- forslag fra hylden ---------- */
 
@@ -103,7 +140,13 @@ export function createAddCard(ctx, { afterAdd }) {
 
   function renderSuggestions(state) {
     const reader = who.value;
-    suggestions = reader ? shelfSuggestions(readerStats(state, reader)) : [];
+    const stats = reader ? readerStats(state, reader) : null;
+    suggestions = shelfSuggestions(stats);
+    candidates = shelfCandidates(stats);
+    // En hyldebog, der er fjernet fra hylden (fx på en anden enhed), kan ikke længere kobles på.
+    // Er den derimod sendt afsted som læst bog, bliver koblingen: så siger "Send" nej i stedet for
+    // at tælle siderne to gange.
+    if (linkedId && !keepsLink(state, linkedId, reader)) linkedId = '';
     const signature = JSON.stringify([reader, suggestions.map(item => [item.id, item.title, item.author, item.pages])]);
     if (signature === suggestionSignature) return;
     // Barnet trykker eller har fokus i forslagene lige nu: tegn dem, når det har sluppet.
@@ -113,8 +156,6 @@ export function createAddCard(ctx, { afterAdd }) {
     }
     suggestionSignature = signature;
     dirty = false;
-    // En hyldebog, der er læst færdig eller fjernet (fx på en anden enhed), kan ikke længere kobles på.
-    if (linkedId && !suggestions.some(item => item.id === linkedId)) linkedId = '';
     shelfBox.hidden = !suggestions.length;
     shelfBox.className = `add__shelf${reader ? ` reader-${reader}` : ''}`;
     shelfBox.replaceChildren(
@@ -132,12 +173,14 @@ export function createAddCard(ctx, { afterAdd }) {
   function changeReader() {
     linkedId = '';
     renderSuggestions(ctx.state());
+    // Titlen kan være skrevet, før læseren blev valgt: den kobles til den nye læsers hylde.
+    if (inputs.title.value.trim()) matchTitle();
     ctx.fx.pop();
     paintSubmit();
   }
 
-  inputs.title.addEventListener('input', () => {
-    const match = matchShelfTitle(suggestions, inputs.title.value);
+  function matchTitle() {
+    const match = matchShelfTitle(candidates, inputs.title.value);
     if (match) {
       if (!inputs.author.value.trim() && match.author) inputs.author.value = match.author;
       if (!inputs.pages.value.trim() && match.pages > 0) {
@@ -148,33 +191,46 @@ export function createAddCard(ctx, { afterAdd }) {
     } else if (linkedId) {
       link('');
     }
-  });
+  }
+  inputs.title.addEventListener('input', matchTitle);
   inputs.pages.addEventListener('input', () => { pagesFromChip = false; });
   form.addEventListener('input', paintSubmit);
+  form.addEventListener('focusin', freshDate);
 
   /* ---------- send og læg på hylden ---------- */
 
   function reset() {
     form.reset();
-    inputs.date.value = today();
+    freshDate();
     reaction.value = EMOJIS[0];
     linkedId = '';
     pagesFromChip = false;
     paintPressed();
     paintSubmit();
-    if (document.activeElement instanceof HTMLElement && node.contains(document.activeElement)) document.activeElement.blur();
+    // Fokus bliver på knappen, så tastaturet ikke kastes op til toppen af siden — og stod det i et
+    // felt (Enter), flyttes det til knappen, så skærmtastaturet ikke springer op igen.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && node.contains(active) && active.matches('input, textarea')) submit.focus({ preventScroll: true });
   }
 
   form.addEventListener('submit', event => {
     event.preventDefault();
     const fields = values();
-    if (!canSubmit(fields)) return;
+    const gap = missingField(fields, today());
+    if (gap) return showMissing(gap);
+    const again = hasSameTitle(ctx.state().books, { id: linkedId, reader: fields.reader, title: fields.title });
     const result = ctx.actions.addBook(fields, { shelfItemId: linkedId || '' });
+    if (result.already) {
+      // Bogen er allerede sendt afsted (fx fra en anden enhed): siderne tæller med, og en udfyldt
+      // formular ville bare invitere til et tryk mere.
+      reset();
+      return ctx.announce(result.error);
+    }
     if (!result.ok) return ctx.announce(result.error);
     const book = result.book;
     reset();
     afterAdd();
-    ctx.announce(`“${book.title}” er tilføjet.`, { action: { label: 'Fortryd', run: () => undoAdd(ctx, result) } });
+    ctx.announce(addedText(book, { again }), { action: { label: 'Fortryd', undo: true, run: () => undoAdd(ctx, result) } });
   });
 
   later.addEventListener('click', () => {
@@ -186,7 +242,7 @@ export function createAddCard(ctx, { afterAdd }) {
     const name = readerName(fields.reader);
     const showShelf = { label: 'Se hylden', run: () => ctx.navigate('shelf', fields.reader) };
     // Bogen står der allerede: en kopi ville kun forvirre.
-    if (linkedId) return ctx.announce(`“${fields.title.trim()}” står allerede på ${name}s boghylde.`, { action: showShelf });
+    if (linkedId || matchShelfTitle(candidates, fields.title)) return ctx.announce(`“${fields.title.trim()}” står allerede på ${name}s boghylde.`, { action: showShelf });
     const result = ctx.actions.addShelfItem({ reader: fields.reader, status: 'reading', title: fields.title, author: fields.author, pages: Number(fields.pages) || 0 });
     if (!result.ok) return ctx.announce(result.error);
     reset();

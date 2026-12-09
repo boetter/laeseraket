@@ -4,7 +4,7 @@ import { BADGES, RANKS, READERS } from '../src/config.js';
 import { readerStats } from '../src/derive.js';
 import { createBook, createShelfItem, sanitizeState, stableUuid } from '../src/state.js';
 import { spineThickness } from '../src/ui/kit.js';
-import { addFields, badgeProgressText, badgeShare, bookmarkMessage, countStep, isDuplicate, percentOf, pickReader, possessive, progressWords, rankLine, readingOrder, signatures, stepProgress, wholeNumber } from '../src/ui/shelf-words.js';
+import { addFields, badgeProgressText, badgeShare, bookmarkMessage, countStep, isDuplicate, itemChanges, percentOf, pickReader, possessive, progressWords, rankLine, readingOrder, signatures, sliderText, stepProgress, wholeNumber } from '../src/ui/shelf-words.js';
 
 const T0 = '2026-12-09T10:00:00.000Z';
 const badge = (id, current, target, earned = current >= target) => ({ id, earned, progress: { current, target } });
@@ -133,6 +133,33 @@ test('signatures: kun den del, der ændrer sig, får ny signatur', () => {
   // En anden læser giver nye signaturer overalt.
   const other = signatures(readerStats(base, 'marie'), {});
   for (const part of Object.keys(before)) assert.notEqual(other[part], before[part], part);
+});
+
+test('signatures: reolen tegnes om, når en læst bog rettes — også i et felt, ryggen ikke viser', () => {
+  const read = createBook({ title: 'Hobbitten', author: '', pages: 310, reader: 'hugo', emoji: '🤩', comment: 'Vildt god!', date: '2026-11-01' }, T0, stableUuid('sv-4'));
+  const base = sanitizeState({ books: [read], shelf: [], profiles: {} });
+  const before = signatures(readerStats(base, 'hugo'), {});
+  // Kun kommentaren er rettet (her eller på en anden enhed): ryggen skal ikke beholde den gamle bog.
+  const edited = sanitizeState({ ...base, books: [{ ...read, comment: 'NY KOMMENTAR', updatedAt: '2026-12-09T11:00:00.000Z' }] });
+  const after = signatures(readerStats(edited, 'hugo'), {});
+  assert.notEqual(after.read, before.read);
+  assert.equal(after.reading, before.reading);
+  assert.equal(after.wish, before.wish);
+});
+
+test('itemChanges: "Ret bogen" sender kun det, der er rettet', () => {
+  const item = { title: 'Momo', author: 'Michael Ende', pages: 240, note: '' };
+  const form = { title: 'Momo', author: 'Michael Ende', pages: '240', note: '' };
+  assert.deepEqual(itemChanges(item, form), {});
+  assert.deepEqual(itemChanges(item, { ...form, note: ' lånt af mormor ' }), { note: 'lånt af mormor' });
+  assert.deepEqual(itemChanges(item, { ...form, title: ' Momo  ', pages: '' }), { pages: 0 });
+  assert.deepEqual(itemChanges({ ...item, pages: 0 }, { ...form, pages: '' }), {});
+  assert.deepEqual(itemChanges(item, { ...form, pages: '250', author: '' }), { author: '', pages: 250 });
+});
+
+test('sliderText: skærmlæseren hører siden og bogens længde', () => {
+  assert.equal(sliderText(120, 240), 'side 120 af 240');
+  assert.equal(sliderText(0, 1200), 'side 0 af 1.200');
 });
 
 test('readingOrder: ældste bog først, så kortene ikke bytter plads, når bogmærket flyttes', () => {

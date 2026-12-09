@@ -64,6 +64,16 @@ export function mountShelf(root, ctx) {
     requestAnimationFrame(tick);
   }
 
+  // Hvor fokus skal hen, når et ark lukker, og knappen, der åbnede det, er væk (bogen er fjernet,
+  // flyttet eller lige sat på hylden): den første af nøglerne, der findes, ellers "＋ Ny bog på hylden".
+  const landing = (...keys) => () => {
+    for (const key of keys.filter(Boolean)) {
+      const found = root.querySelector(`[data-key="${CSS.escape(key)}"]`);
+      if (found) return found;
+    }
+    return root.querySelector('[data-key="add"]');
+  };
+
   function replace(slot, nodes) {
     const focused = slot.contains(document.activeElement) ? document.activeElement.dataset.key : '';
     slot.replaceChildren(...[].concat(nodes).filter(Boolean));
@@ -86,7 +96,7 @@ export function mountShelf(root, ctx) {
     });
     for (const node of pick.node.children) keyed(node, `pick:${node.dataset.value}`).dataset.reader = node.dataset.value;
     pick.node.classList.add('shelf-pick');
-    const add = keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openAddSheet(ctx, reader, 'reading') }, '＋ Ny bog på hylden'), 'add');
+    const add = keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openAddSheet(ctx, reader, 'reading', { fallback: id => landing(`mark:${id}`, `wish:${id}`)() }) }, '＋ Ny bog på hylden'), 'add');
     replace(slots.head, [pick.node, add]);
   }
 
@@ -115,7 +125,7 @@ export function mountShelf(root, ctx) {
         el('span', {}, [el('b', {}, words.strong), words.rest]),
         words.known
           ? el('span', {}, words.percent)
-          : keyed(el('button', { type: 'button', class: 'linklike shelf-unknown', 'aria-label': `Sidetal ukendt — skriv sidetallet for ${item.title}`, onClick: () => openEditSheet(ctx, item.id) }, 'Sidetal ukendt'), `unknown:${item.id}`)
+          : keyed(el('button', { type: 'button', class: 'linklike shelf-unknown', 'aria-label': `Sidetal ukendt — skriv sidetallet for ${item.title}`, onClick: () => openEditSheet(ctx, item.id, { fallback: landing(`unknown:${item.id}`, `mark:${item.id}`) }) }, 'Sidetal ukendt'), `unknown:${item.id}`)
       ]);
     }
     const before = marks.has(item.id) ? marks.get(item.id) : 0;
@@ -141,9 +151,9 @@ export function mountShelf(root, ctx) {
       ]),
       el('div', { class: 'reading__actions' }, [
         keyed(el('button', { type: 'button', class: 'btn btn--gold', onClick: () => openBookmarkSheet(ctx, item.id) }, '🔖 Flyt bogmærket'), `mark:${item.id}`),
-        keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openFinishSheet(ctx, item.id) }, 'Færdig! 🚀'), `finish:${item.id}`)
+        keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openFinishSheet(ctx, item.id, { fallback: landing('start') }) }, 'Færdig! 🚀'), `finish:${item.id}`)
       ]),
-      keyed(el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--small reading__more shelf-more', 'aria-label': `Mere om ${item.title}`, onClick: () => openMoreSheet(ctx, item.id) }, '⋯'), `more:${item.id}`)
+      keyed(el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--small reading__more shelf-more', 'aria-label': `Mere om ${item.title}`, onClick: () => openMoreSheet(ctx, item.id, { fallback: landing(`more:${item.id}`, `wish:${item.id}`, 'start') }) }, '⋯'), `more:${item.id}`)
     ]);
     card.dataset.id = item.id;
     marks.set(item.id, item.progress);
@@ -164,7 +174,7 @@ export function mountShelf(root, ctx) {
         el('span', { class: 'empty-state__icon', 'aria-hidden': 'true' }, '📖'),
         el('b', {}, 'Ingen bog i gang lige nu'),
         'Hvad skal du læse? Find en på ønskehylden eller tilføj en ny.',
-        keyed(el('button', { type: 'button', class: 'btn btn--reader', onClick: () => openAddSheet(ctx, reader, 'reading') }, '＋ Jeg er gået i gang med en bog'), 'start')
+        keyed(el('button', { type: 'button', class: 'btn btn--reader', onClick: () => openAddSheet(ctx, reader, 'reading', { fallback: id => landing(`mark:${id}`, `wish:${id}`)() }) }, '＋ Jeg er gået i gang med en bog'), 'start')
       ])]);
       shown = new Set();
       return;
@@ -177,24 +187,29 @@ export function mountShelf(root, ctx) {
 
   function renderWish() {
     const covers = stats.wish.map(item => {
-      const node = cover(item, { wish: true, label: `Vil læse: ${item.title}`, onClick: () => openWishSheet(ctx, item.id) });
+      const node = cover(item, { wish: true, label: `Vil læse: ${item.title}`, onClick: () => openWishSheet(ctx, item.id, { fallback: landing(`mark:${item.id}`, 'add-wish') }) });
       node.dataset.id = item.id;
       return keyed(node, `wish:${item.id}`);
     });
-    const addTile = keyed(el('button', { type: 'button', class: 'cover cover--add', 'aria-label': 'Tilføj en bog, du vil læse', onClick: () => openAddSheet(ctx, reader, 'wish') }, el('span', { 'aria-hidden': 'true' }, [el('b', {}, '+'), 'Tilføj'])), 'add-wish');
+    const addTile = keyed(el('button', { type: 'button', class: 'cover cover--add', 'aria-label': 'Tilføj en bog, du vil læse', onClick: () => openAddSheet(ctx, reader, 'wish', { fallback: id => landing(`wish:${id}`, `mark:${id}`, 'add-wish')() }) }, el('span', { 'aria-hidden': 'true' }, [el('b', {}, '+'), 'Tilføj'])), 'add-wish');
     // En tom ønskehylde inviterer i stedet for at stå og gabe.
     const invite = covers.length ? null : el('p', { class: 'shelf__invite', data: { width: '150' } }, [el('b', {}, 'Hvad vil du læse bagefter?'), ' Sæt dine ønsker her.']);
-    replace(slots.wish, shelfRows([...covers, addTile, invite].filter(Boolean), { covers: true, label: plate('⭐', stats.wish.length ? `Vil læse · ${books(stats.wish.length)}` : 'Vil læse') }));
+    const label = stats.wish.length ? `Vil læse · ${books(stats.wish.length)}` : 'Vil læse';
+    replace(slots.wish, keyed(shelfRows([...covers, addTile, invite].filter(Boolean), { covers: true, label: plate('⭐', label), name: label }), 'wish'));
   }
 
   function renderRead() {
     // En rigtig reol fyldes op fra venstre: den ældste bog står først.
+    // Ryggen husker kun bogens id: bogen slås op, når der trykkes, så en rettelse aldrig bygger på
+    // en gammel kopi. Er bogen slettet imens, får den læste hylde fokus bagefter.
     const spines = [...stats.books].reverse().map(book => {
-      const node = spine(book, { onClick: () => openBookDetail(ctx, book) });
+      const key = `spine:${book.id}`;
+      const node = spine(book, { label: `Har læst: ${book.title}, ${plural(book.pages, 'side', 'sider')}`, onClick: () => openBookDetail(ctx, book.id, { fallback: landing(key, 'read') }) });
       node.dataset.id = book.id;
-      return keyed(node, `spine:${book.id}`);
+      return keyed(node, key);
     });
-    replace(slots.read, shelfRows(spines, { label: plate('✅', stats.books.length ? `Har læst · ${books(stats.books.length)} · ${fmt(stats.pages)} sider` : 'Har læst'), empty: 'Her kommer dine læste bøger til at stå.' }));
+    const label = stats.books.length ? `Har læst · ${books(stats.books.length)} · ${fmt(stats.pages)} sider` : 'Har læst';
+    replace(slots.read, keyed(shelfRows(spines, { label: plate('✅', label), name: label, empty: 'Her kommer dine læste bøger til at stå.' }), 'read'));
   }
 
   const RENDER = { head: renderHead, profile: renderProfile, reading: renderReading, wish: renderWish, read: renderRead };

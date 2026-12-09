@@ -7,7 +7,8 @@ import { readerStats } from '../derive.js';
 import { button, el, fmt, today } from './dom.js';
 import { avatar, choicePick, cover, field, medal, openSheet, reactionPick, tube } from './kit.js';
 import { errorLine, undoAdd } from './sheets.js';
-import { addFields, badgeProgressText, badgeShare, bookmarkMessage, isDuplicate, possessive, readerName, stepProgress, wholeNumber } from './shelf-words.js';
+import { dateProblem } from './home-logic.js';
+import { addFields, badgeProgressText, badgeShare, bookmarkMessage, isDuplicate, itemChanges, possessive, readerName, sliderText, stepProgress, wholeNumber } from './shelf-words.js';
 
 const MAX_PAGES = 10_000;
 const findItem = (ctx, id) => ctx.state().shelf.find(item => item.id === id && !item.deletedAt && !item.finishedAt) || null;
@@ -35,8 +36,10 @@ function guarded(form, task) {
 
 /* ---------- ny bog ---------- */
 
-export function openAddSheet(ctx, reader, status = 'reading') {
+// fallback(id): hvor fokus skal hen, når arket lukker — id er den nye bog, hvis den blev sat på hylden.
+export function openAddSheet(ctx, reader, status = 'reading', { fallback = null } = {}) {
   const error = errorLine();
+  let created = '';
   const progressField = field('Hvilken side er du nået til?', numberInput('progress', { min: '0', max: String(MAX_PAGES), placeholder: '0' }), { hint: '(valgfri)' });
   const choice = choicePick([{ value: 'reading', label: '📖 Læser nu' }, { value: 'wish', label: '🔭 Vil læse' }], {
     value: status,
@@ -60,6 +63,7 @@ export function openAddSheet(ctx, reader, status = 'reading') {
       error.node
     ],
     actions: ({ close }) => [cancel(close), submit('Sæt på hylden')],
+    fallback: () => fallback?.(created),
     onSubmit(form, { close }) {
       if (!form.reportValidity()) return;
       guarded(form, () => {
@@ -68,6 +72,7 @@ export function openAddSheet(ctx, reader, status = 'reading') {
         if (plan.error) return error.show(plan.error);
         const result = ctx.actions.addShelfItem(plan.fields);
         if (!result.ok) return error.show(result.error);
+        created = result.item.id;
         close();
         ctx.fx.pling();
         ctx.announce(`“${plan.fields.title}” står nu på ${possessive(readerName(reader))} hylde.`);
@@ -91,17 +96,22 @@ export function openBookmarkSheet(ctx, id) {
   const error = errorLine();
   const value = el('p', { class: 'bookmark__value', 'aria-hidden': 'true' }, bookmarkValue(item.progress, pages));
   const number = numberInput('progress', { min: '0', max: String(known ? pages : MAX_PAGES), required: true, value: String(item.progress), autofocus: true, class: 'shelf-mark__number' });
-  const slider = known ? el('input', { type: 'range', class: 'slider', min: '0', max: String(pages), step: '1', value: String(item.progress), 'aria-label': 'Flyt bogmærket' }) : null;
+  const slider = known ? el('input', { type: 'range', class: 'slider', min: '0', max: String(pages), step: '1', value: String(item.progress), 'aria-label': 'Flyt bogmærket', 'aria-valuetext': sliderText(item.progress, pages) }) : null;
+  const paintSlider = next => {
+    if (!slider) return;
+    slider.value = String(next);
+    slider.setAttribute('aria-valuetext', sliderText(Number(slider.value), pages));
+  };
   const pagesInput = known ? null : numberInput('pages', { min: '1', max: String(MAX_PAGES) });
 
   const paint = (next, source) => {
-    if (slider && source !== slider) slider.value = String(next);
+    paintSlider(next);
     if (source !== number) number.value = String(next);
     value.replaceChildren(...bookmarkValue(next, pages).filter(Boolean));
   };
   number.addEventListener('input', () => {
     const next = wholeNumber(number.value);
-    if (slider) slider.value = String(Math.min(next, pages));
+    paintSlider(Math.min(next, pages));
     value.replaceChildren(...bookmarkValue(next, pages).filter(Boolean));
   });
   slider?.addEventListener('input', () => paint(Number(slider.value), slider));
@@ -146,11 +156,12 @@ export function openBookmarkSheet(ctx, id) {
 
 /* ---------- færdig ---------- */
 
-export function openFinishSheet(ctx, id) {
+export function openFinishSheet(ctx, id, { fallback = null } = {}) {
   const item = findItem(ctx, id);
   if (!item) return ctx.announce('Bogen står ikke længere på hylden.');
   const error = errorLine();
   const reaction = reactionPick();
+  const date = el('input', { name: 'date', type: 'date', required: true, value: today(), max: today() });
   return openSheet({
     title: 'Færdig! 🚀',
     lead: 'Sejt! Siderne sendes afsted mod præmien.',
@@ -159,23 +170,28 @@ export function openFinishSheet(ctx, id) {
       el('div', { class: 'shelf-finish__book' }, [cover(item, { size: 'small' }), el('div', { class: 'shelf-finish__text' }, [el('b', {}, item.title), item.author ? el('span', {}, item.author) : null])]),
       el('div', { class: 'form-grid' }, [
         field('Sidetal', numberInput('pages', { min: '1', max: String(MAX_PAGES), required: true, value: item.pages > 0 ? String(item.pages) : '', autofocus: true })),
-        field('Færdig den', el('input', { name: 'date', type: 'date', required: true, value: today() })),
+        field('Færdig den', date),
         el('div', { class: 'full' }, [el('div', { class: 'eyebrow' }, 'Hvad synes du?'), reaction.node]),
         field('Kommentar', el('textarea', { name: 'comment', maxlength: '500', rows: '2', placeholder: 'Den bedste bog i år!' }), { hint: '(valgfri)', full: true })
       ]),
       error.node
     ],
     actions: ({ close }) => [cancel(close), submit('Send siderne afsted 🚀')],
+    fallback,
     onSubmit(form, { close }) {
+      // Dagen kan være skiftet, mens arket stod åbent.
+      date.max = today();
       if (!form.reportValidity()) return;
       guarded(form, () => {
         const values = Object.fromEntries(new FormData(form));
+        const problem = dateProblem(values.date, today());
+        if (problem) return error.show(problem);
         const result = ctx.actions.finishFromShelf(id, { pages: wholeNumber(values.pages), date: values.date, emoji: reaction.value, comment: String(values.comment ?? '').trim() });
         if (!result.ok) return error.show(result.error);
         close();
         // Belønningen er raketten på forsiden: den og fejringerne fortæller selv, hvad der skete.
         ctx.navigate('home');
-        ctx.announce(`“${result.book.title}” er sendt afsted.`, { action: { label: 'Fortryd', run: () => undoAdd(ctx, result) } });
+        ctx.announce(`“${result.book.title}” er sendt afsted.`, { action: { label: 'Fortryd', undo: true, run: () => undoAdd(ctx, result) } });
         return true;
       });
     }
@@ -184,7 +200,7 @@ export function openFinishSheet(ctx, id) {
 
 /* ---------- ret, flyt og fjern ---------- */
 
-export function openEditSheet(ctx, id) {
+export function openEditSheet(ctx, id, { fallback = null } = {}) {
   const item = findItem(ctx, id);
   if (!item) return ctx.announce('Bogen står ikke længere på hylden.');
   const error = errorLine();
@@ -201,6 +217,7 @@ export function openEditSheet(ctx, id) {
       error.node
     ],
     actions: ({ close }) => [cancel(close), submit('Gem')],
+    fallback,
     onSubmit(form, { close }) {
       if (!form.reportValidity()) return;
       guarded(form, () => {
@@ -208,7 +225,8 @@ export function openEditSheet(ctx, id) {
         const title = String(values.title).trim();
         if (!title) return error.show('Bogen skal have en titel.');
         if (isDuplicate(activeOf(ctx, item.reader), title, id)) return error.show('Den bog står allerede på din hylde.');
-        const result = ctx.actions.updateShelfItem(id, { title, author: values.author, pages: wholeNumber(values.pages), note: values.note });
+        const changes = itemChanges(item, values);
+        const result = Object.keys(changes).length ? ctx.actions.updateShelfItem(id, changes) : { ok: true };
         if (!result.ok) return error.show(result.error);
         close();
         ctx.announce(`“${title}” er rettet.`);
@@ -225,6 +243,7 @@ export function removeItem(ctx, id) {
   return ctx.announce(`“${item?.title || result.item.title}” er fjernet fra hylden.`, {
     action: {
       label: 'Fortryd',
+      undo: true,
       run() {
         const restored = ctx.actions.restoreShelfItem(id);
         ctx.announce(restored.ok ? `“${restored.item.title}” står på hylden igen.` : restored.error);
@@ -246,7 +265,7 @@ function moveTo(ctx, id, status) {
 // Knapper i arket lukker det først, så fokus kommer tilbage til siden, før næste ark åbner.
 const then = (close, task) => () => { close(); task(); };
 
-export function openMoreSheet(ctx, id) {
+export function openMoreSheet(ctx, id, { fallback = null } = {}) {
   const item = findItem(ctx, id);
   if (!item) return ctx.announce('Bogen står ikke længere på hylden.');
   return openSheet({
@@ -255,16 +274,18 @@ export function openMoreSheet(ctx, id) {
     className: sheetClass(item.reader, 'shelf-choices'),
     content: ({ close }) => [
       el('div', { class: 'shelf-choices__list' }, [
-        button('✏️ Ret bogen', then(close, () => openEditSheet(ctx, id)), 'btn btn--big btn--block'),
+        button('✏️ Ret bogen', then(close, () => openEditSheet(ctx, id, { fallback })), 'btn btn--big btn--block shelf-choices__first'),
         button('🔭 Flyt til ønskehylden', then(close, () => moveTo(ctx, id, 'wish')), 'btn btn--big btn--block'),
         button('🗑️ Fjern fra hylden', then(close, () => removeItem(ctx, id)), 'btn btn--big btn--block btn--danger')
       ])
     ],
-    actions: ({ close }) => [button('Luk', close, 'btn btn--ghost')]
+    actions: ({ close }) => [button('Luk', close, 'btn btn--ghost')],
+    focus: ({ dialog }) => dialog.querySelector('.shelf-choices__first'),
+    fallback
   });
 }
 
-export function openWishSheet(ctx, id) {
+export function openWishSheet(ctx, id, { fallback = null } = {}) {
   const item = findItem(ctx, id);
   if (!item) return ctx.announce('Bogen står ikke længere på hylden.');
   return openSheet({
@@ -283,9 +304,12 @@ export function openWishSheet(ctx, id) {
     ],
     actions: ({ close }) => [
       button('🗑️ Fjern', then(close, () => removeItem(ctx, id)), 'btn btn--ghost'),
-      button('✏️ Ret', then(close, () => openEditSheet(ctx, id)), 'btn'),
-      button('📖 Jeg er gået i gang!', then(close, () => moveTo(ctx, id, 'reading')), 'btn btn--primary')
-    ]
+      button('✏️ Ret', then(close, () => openEditSheet(ctx, id, { fallback })), 'btn'),
+      button('📖 Jeg er gået i gang!', then(close, () => moveTo(ctx, id, 'reading')), 'btn btn--primary shelf-wish__start')
+    ],
+    // Den glade knap og ikke "Fjern" har fokus, når arket åbner.
+    focus: ({ dialog }) => dialog.querySelector('.shelf-wish__start'),
+    fallback
   });
 }
 
@@ -312,7 +336,8 @@ export function openAvatarSheet(ctx, reader) {
         }
       }, avatar(reader, emoji, { size: 'big' }))))
     ],
-    actions: ({ close }) => [button('Luk', close, 'btn btn--ghost')]
+    actions: ({ close }) => [button('Luk', close, 'btn btn--ghost')],
+    focus: ({ dialog }) => dialog.querySelector('[aria-pressed="true"]') || dialog.querySelector('.shelf-avatars button')
   });
 }
 
@@ -329,6 +354,7 @@ export function openMedalSheet(ctx, reader, badge) {
         badge.earned ? null : tube(badgeShare(badge), { slim: true, label: words })
       ])
     ],
-    actions: ({ close }) => [button('Luk', close, 'btn btn--primary')]
+    actions: ({ close }) => [button('Luk', close, 'btn btn--primary')],
+    focus: ({ dialog }) => dialog.querySelector('.sheet__actions .btn')
   });
 }

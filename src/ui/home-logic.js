@@ -64,10 +64,27 @@ export function personSignature(stats) {
 
 /* ---------- ny bog: forslag fra hylden ---------- */
 
-const normalized = text => String(text ?? '').trim().toLocaleLowerCase('da');
+// Store/små bogstaver og ekstra mellemrum er ligegyldige, når to titler sammenlignes.
+const normalized = text => String(text ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('da');
 
-// Det man er i gang med først, så det man ønsker sig; højst seks, så kortet ikke drukner.
-export const shelfSuggestions = stats => (stats ? [...stats.reading, ...stats.wish].slice(0, 6) : []);
+// Alle læserens bøger på hylden, man kan koble en ny læst bog til: det man er i gang med først,
+// så det man ønsker sig.
+export const shelfCandidates = stats => (stats ? [...stats.reading, ...stats.wish] : []);
+
+// Forslagene over formularen: højst seks, så kortet ikke drukner. En titel kobles stadig til
+// alle læserens hyldebøger (shelfCandidates), også dem, der ikke vises her.
+export const shelfSuggestions = stats => shelfCandidates(stats).slice(0, 6);
+
+// Må formularen blive ved med at pege på hyldebogen id, efter tilstanden har ændret sig?
+// Ja, så længe den står på læserens hylde — og også, når den er blevet til en læst bog (fx sendt
+// afsted fra en anden enhed, mens barnet skrev): så siger "Send" nej i stedet for at tælle siderne
+// en gang til. Er den fjernet fra hylden (ikke læst), er der intet at koble til.
+export function keepsLink(state, id, reader) {
+  if (!id || !reader) return false;
+  if (state.books.some(book => book.id === id && !book.deletedAt)) return true;
+  const item = state.shelf.find(entry => entry.id === id);
+  return Boolean(item && !item.deletedAt && !item.finishedAt && item.reader === reader);
+}
 
 // En titel, der staves som en hyldebog (store/små bogstaver og mellemrum er ligegyldige).
 export function matchShelfTitle(items, title) {
@@ -86,6 +103,54 @@ export function chipFill(item, values, pagesFromChip) {
 
 // Formularen kan sendes, når der er en læser, en titel og et sidetal over nul.
 export const canSubmit = ({ reader, title, pages }) => Boolean(reader) && Boolean(String(title ?? '').trim()) && Number(pages) > 0;
+
+// En dato fra datofeltet (YYYY-MM-DD) — og ikke ude i fremtiden. day: dagens dato i samme form.
+// Datoen sammenlignes som tekst, så tidszoner og ur aldrig kommer i vejen.
+export function dateProblem(date, day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? ''))) return 'Vælg den dag, bogen blev læst færdig.';
+  if (date > day) return 'Datoen kan ikke ligge ude i fremtiden.';
+  return '';
+}
+
+// Det første, der mangler i "Ny bog læst?" — i den rækkefølge, barnet møder felterne — eller null.
+// field: hvor fokus skal hen. message: én kort linje ved knappen.
+export function missingField({ reader, title, pages, date }, day) {
+  if (!reader) return { field: 'reader', message: 'Vælg først, hvem der har læst bogen.' };
+  if (!String(title ?? '').trim()) return { field: 'title', message: 'Skriv bogens titel.' };
+  const text = String(pages ?? '').trim();
+  const number = Number(text);
+  if (!/^\d+$/.test(text) || number < 1 || number > 10_000) return { field: 'pages', message: 'Sidetallet skal være et helt tal fra 1 til 10.000.' };
+  const problem = dateProblem(date, day);
+  return problem ? { field: 'date', message: problem } : null;
+}
+
+// Datofeltet følger med dagen, så længe ingen selv har valgt en anden dato i det: en tablet,
+// der står åben natten over, må ikke give morgenens bøger gårsdagens dato.
+// Svaret er de nye { value, defaultValue, max } — value er urørt, hvis nogen har valgt selv.
+export function followToday({ value, defaultValue }, day) {
+  const untouched = !value || value === defaultValue;
+  return { value: untouched ? day : value, defaultValue: day, max: day };
+}
+
+// Har læseren allerede en anden bog med samme titel i logbogen? Så siger beskeden det —
+// det er ingen fejl (man kan sagtens læse en bog to gange), men en dobbelt indtastning ses straks.
+export const hasSameTitle = (books, book) => books.some(other => other.id !== book.id && !other.deletedAt
+  && other.reader === book.reader && normalized(other.title) === normalized(book.title));
+
+export const addedText = (book, { again = false } = {}) => `“${book.title}” er tilføjet.${again ? ` ${readerName(book.reader)} har allerede en bog med den titel.` : ''}`;
+
+// Hvilke felter i bog-redigeringen er faktisk rettet i forhold til det, formularen blev fyldt med?
+// Kun dem sendes, så en rettelse fra en anden enhed i et andet felt aldrig skrives over.
+export function changedFields(initial, current) {
+  const changed = {};
+  for (const [key, value] of Object.entries(current)) {
+    if (!(key in initial)) continue;
+    const before = key === 'pages' ? String(initial[key]) : initial[key];
+    const after = key === 'pages' ? String(value).trim() : value;
+    if (after !== before) changed[key] = value;
+  }
+  return changed;
+}
 
 /* ---------- logbogen ---------- */
 

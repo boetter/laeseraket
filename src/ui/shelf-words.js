@@ -70,6 +70,9 @@ export function bookmarkMessage(progress, pages) {
   return { text: percent == null ? `${where}.` : `${where} — ${percent} % af bogen!`, last: false };
 }
 
+// Bogmærke-skyderen for skærmlæsere: "side 120 af 240" i stedet for bare "120".
+export const sliderText = (progress, pages) => `side ${fmt(progress)} af ${fmt(pages)}`;
+
 // Et af de hurtige "+10"-tryk: aldrig forbi sidste side (eller appens loft, når sidetallet er ukendt).
 export const stepProgress = (progress, step, pages) => clamp(Math.round(Number(progress) || 0) + step, 0, pages > 0 ? pages : MAX_PAGES);
 
@@ -112,6 +115,19 @@ export function addFields(values, { reader, status, existing = [] }) {
   return { fields: { reader, status, title, author: String(values.author ?? '').trim(), pages, progress, note: String(values.note ?? '').trim() } };
 }
 
+// "Ret bogen": kun de felter, der er rettet i forhold til det, arket blev fyldt med. En rettelse fra en
+// anden enhed (fx et nyt sidetal), mens arket stod åbent, må ikke skrives over med arkets gamle værdi.
+export function itemChanges(initial, values) {
+  const now = {
+    title: String(values.title ?? '').trim(),
+    author: String(values.author ?? '').trim(),
+    pages: wholeNumber(values.pages),
+    note: String(values.note ?? '').trim()
+  };
+  const before = { title: initial.title, author: initial.author || '', pages: initial.pages > 0 ? initial.pages : 0, note: initial.note || '' };
+  return Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== before[key]));
+}
+
 /* ---------- signaturer ---------- */
 
 // Hver del af siden bygges kun om, når dens signatur ændrer sig — så synk hvert 10. minut
@@ -123,6 +139,7 @@ export function signatures(stats, avatars) {
     profile: JSON.stringify([stats.reader.id, stats.profile?.avatar || '', stats.pages, stats.rank.level, stats.nextRank?.remaining ?? null, stats.badges.map(badge => [badge.earned, badge.progress.current])]),
     reading: JSON.stringify([stats.reader.id, pick(stats.reading, ['id', 'title', 'author', 'pages', 'progress', 'note'])]),
     wish: JSON.stringify([stats.reader.id, pick(stats.wish, ['id', 'title', 'author'])]),
-    read: JSON.stringify([stats.reader.id, pick(stats.books, ['id', 'title', 'pages', 'emoji'])])
+    // updatedAt: en ryg husker kun sin bogs id, men titel, sidetal og navn skal følge enhver rettelse.
+    read: JSON.stringify([stats.reader.id, pick(stats.books, ['id', 'title', 'pages', 'emoji', 'updatedAt'])])
   };
 }

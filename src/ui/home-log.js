@@ -9,8 +9,9 @@ import { DEFAULT_FILTERS, PAGE_SIZE, entryLabel, filterBooks, logCount, logRows,
 
 const NEW_HIGHLIGHT = 2600;
 
-function entry(ctx, book) {
-  return el('button', { type: 'button', class: `entry reader-${book.reader}`, data: { id: book.id }, 'aria-label': entryLabel(book), onClick: () => openBookDetail(ctx, book) }, [
+// open(id): rækken husker kun bogens id — bogen selv slås op, når der trykkes.
+function entry(book, open) {
+  return el('button', { type: 'button', class: `entry reader-${book.reader}`, data: { id: book.id }, 'aria-label': entryLabel(book), onClick: () => open(book.id) }, [
     el('span', { class: 'entry__cover' }, [cover(book, { size: 'tiny' }), el('span', { class: 'entry__emoji', 'aria-hidden': 'true' }, book.emoji)]),
     el('span', { class: 'home-entry__text' }, [
       el('span', { class: 'entry__title' }, [book.title, book.author ? el('span', {}, ` · ${book.author}`) : null]),
@@ -42,8 +43,9 @@ export function createLog(ctx) {
     select('Reaktion', 'emoji', [['', 'Alle'], ...EMOJIS.map(emoji => [emoji, emoji])]),
     select('Sortér', 'sort', [['date', 'Dato'], ['pages', 'Sidetal'], ['title', 'Titel']])
   ]);
+  const heading = el('h2', { class: 'card__title', tabindex: '-1' }, 'Logbog');
   const node = el('article', { class: 'card logbook' }, [
-    el('div', { class: 'logbook__head' }, [el('h2', { class: 'card__title' }, 'Logbog'), count]),
+    el('div', { class: 'logbook__head' }, [heading, count]),
     filterBox,
     list
   ]);
@@ -57,9 +59,15 @@ export function createLog(ctx) {
     render();
   });
 
+  // Lukker arket, og er rækken, der åbnede det, bygget om (rettet) eller væk (slettet), får den nye
+  // række med samme bog fokus — ellers logbogens overskrift.
+  const open = id => openBookDetail(ctx, id, {
+    fallback: () => list.querySelector(`.entry[data-id="${CSS.escape(id)}"]`) || heading
+  });
+
   function rowFor(book) {
     const key = `${book.id}|${book.updatedAt}`;
-    if (!cache.has(key)) cache.set(key, entry(ctx, book));
+    if (!cache.has(key)) cache.set(key, entry(book, open));
     const row = cache.get(key);
     row.classList.toggle('home-entry--new', fresh.has(book.id));
     return row;
