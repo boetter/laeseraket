@@ -4,7 +4,7 @@ import { BADGES, RANKS, READERS } from '../src/config.js';
 import { describeChange } from '../src/changes.js';
 import { createBook, sanitizeState, stableUuid } from '../src/state.js';
 import { actText, capQueue, planCelebrations } from '../src/ui/celebrate.js';
-import { joinNames, MAX_QUEUE, moreText, newsText, shortTitle } from '../src/ui/celebrate-plan.js';
+import { confettiRain, joinNames, MAX_QUEUE, MAX_SPOTLIGHTS, moreText, newsText, shortTitle, withSpotlights } from '../src/ui/celebrate-plan.js';
 import { familyState } from '../fixtures/family.js';
 
 const reader = id => READERS.find(entry => entry.id === id);
@@ -208,4 +208,49 @@ test('familien ved 9.673 sider: en bog på 400 sider fra en anden enhed giver ny
   assert.equal(acts[0].text, '🚀 Jacob har læst “Ringenes Herre” · +400 sider');
   assert.deepEqual(acts[1], { kind: 'milestone', mark: 50, pages: 10000, title: 'HALVVEJS!', text: '10.000 sider — halvdelen af rejsen er fløjet.' });
   assert.ok(acts.length <= 6);
+});
+
+/* ---------- rampelyset ---------- */
+
+test('en ny medalje eller rang får rampelyset', () => {
+  const acts = withSpotlights([{ kind: 'rank', reader: reader('hugo') }]);
+  assert.equal(acts[0].spotlight, true);
+  assert.equal(withSpotlights([{ kind: 'badge', reader: reader('marie') }])[0].spotlight, true);
+});
+
+test('mange medaljer på én gang: kun de to første får rampelyset, resten bliver toasts', () => {
+  assert.equal(MAX_SPOTLIGHTS, 2);
+  const acts = withSpotlights(['books5', 'big300', 'pages1000', 'bookworm'].map(id => ({ kind: 'badge', badge: badge(id) })));
+  assert.deepEqual(acts.map(act => act.spotlight), [true, true, false, false]);
+});
+
+test('milepæle, mål, nyheder og præmien røres ikke, og tæller ikke med', () => {
+  const plain = [{ kind: 'news', text: 'x' }, { kind: 'milestone', mark: 50 }, { kind: 'goal' }, { kind: 'prize' }, { kind: 'more', count: 2 }];
+  const acts = withSpotlights([...plain, { kind: 'rank' }, { kind: 'badge' }, { kind: 'badge' }]);
+  assert.deepEqual(acts.slice(0, plain.length), plain);
+  assert.deepEqual(acts.slice(plain.length).map(act => act.spotlight), [true, true, false]);
+});
+
+test('rampelyset ændrer ikke de akter, drejebogen gav', () => {
+  const original = [{ kind: 'badge', badge: badge('first') }];
+  withSpotlights(original);
+  assert.equal('spotlight' in original[0], false);
+});
+
+test('ét helt planlagt forløb: rang og medalje for samme bog får begge rampelyset', () => {
+  const acts = withSpotlights(planCelebrations(change({ achievements: [milestone(50), rankUp('hugo', 8), medal('hugo', 'big300')] }), state));
+  assert.deepEqual(acts.map(act => `${act.kind}:${act.spotlight ?? '-'}`), ['milestone:-', 'rank:true', 'badge:true']);
+});
+
+/* ---------- konfetti-regn ---------- */
+
+test('konfetti-regnen dækker hele bredden og hele tiden', () => {
+  const bursts = confettiRain({ duration: 3000, waves: 6, columns: 3, count: 40 });
+  assert.equal(bursts.length, 18);
+  assert.equal(bursts[0].at, 0);
+  assert.ok(bursts.at(-1).at >= 2000 && bursts.at(-1).at < 3000, 'sidste bølge kommer hen mod slutningen');
+  const xs = bursts.map(burst => burst.x);
+  assert.ok(Math.min(...xs) < .15 && Math.max(...xs) > .85, 'fra kant til kant');
+  assert.ok(new Set(xs).size >= 6, 'bølgerne skifter mellem forskellige kolonner');
+  assert.ok(bursts.every(burst => burst.x > 0 && burst.x < 1 && burst.y > 0 && burst.y < 1 && burst.count === 40));
 });

@@ -145,7 +145,7 @@ export function createSky(shared) {
   // Detaljer at opdage: svævende bøger og små klumpede asteroider.
   const floaters = [];
   const bookSpots = [
-    { color: '#FF7AC3', position: [-5.6, 2.4, -2.6], spin: [0.25, 0.4, 0.1] },
+    { color: '#FF7AC3', position: [-6.9, 2.9, -3.0], spin: [0.25, 0.4, 0.1] },
     { color: '#6FB4FF', position: [3.0, -1.6, 3.4], spin: [-0.2, 0.3, 0.25] },
     { color: '#5CE08A', position: [7.4, 2.9, -5.6], spin: [0.15, -0.35, 0.2] },
     { color: '#FFC94D', position: [-1.6, 2.7, -4.4], spin: [0.3, 0.2, -0.15] }
@@ -155,7 +155,7 @@ export function createSky(shared) {
     book.position.set(...spot.position);
     book.rotation.set(random() * 6, random() * 6, random() * 6);
     group.add(book);
-    floaters.push({ object: book, base: book.position.clone(), spin: spot.spin, phase: random() * 6 });
+    floaters.push({ object: book, base: book.position.clone(), spin: spot.spin, phase: random() * 6, radius: 0.4, hidden: 0 });
   }
   const rockMaterial = createToonMaterial(shared, { color: '#9E93C8', emissive: '#1C1838', emissiveIntensity: 0.5, rimStrength: 0.45 });
   const rockSpots = [
@@ -181,11 +181,13 @@ export function createSky(shared) {
     const rock = new THREE.Mesh(geometry, rockMaterial);
     rock.position.set(x, y, z);
     group.add(rock);
-    floaters.push({ object: rock, base: rock.position.clone(), spin: [random() * 0.4, random() * 0.4, random() * 0.4], phase: random() * 6 });
+    floaters.push({ object: rock, base: rock.position.clone(), spin: [random() * 0.4, random() * 0.4, random() * 0.4], phase: random() * 6, radius: size * 1.3, hidden: 0 });
   }
 
   return {
     group,
+    // hidden (0..1) sættes af scenen, når en bog eller sten ville ligge oven i en label.
+    floaters,
     // Svag enhed: tegn kun halvdelen af stjernerne (de ligger tilfældigt, så det ser jævnt ud).
     reduce() {
       for (const layer of [far, mid, near]) {
@@ -201,6 +203,7 @@ export function createSky(shared) {
           time * floater.spin[2]
         );
         floater.object.position.y = floater.base.y + Math.sin(time * 0.6 + floater.phase) * 0.12;
+        floater.object.scale.setScalar(Math.max(0.0001, 1 - floater.hidden));
       }
     }
   };

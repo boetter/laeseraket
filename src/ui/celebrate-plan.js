@@ -12,6 +12,11 @@ const FULL_KINDS = new Set(['prize', 'milestone', 'goal', 'rank', 'badge']);
 // Milepæle og præmien er familiens største øjeblikke: dem smider køen aldrig ud.
 const KEEP_KINDS = new Set(['prize', 'milestone']);
 const TYPE_ORDER = ['milestone', 'goal', 'rank', 'badge'];
+// Medaljer og rang er det, børnene læser én bog mere for: de får hele skærmen et øjeblik.
+// Kommer der mange på én gang (en import, første synk på en ny enhed), er det kun de første,
+// der får scenen — ellers står familien og venter et halvt minut på at kunne bruge appen.
+export const MAX_SPOTLIGHTS = 2;
+const SPOT_KINDS = new Set(['badge', 'rank']);
 const TITLE_ROOM = 48;
 
 export const MILESTONE_WORDS = {
@@ -133,6 +138,31 @@ export function capQueue(items, max = MAX_QUEUE, kindOf = item => item.kind) {
     else kept.splice(index, 1);
   }
   return kept;
+}
+
+// Markerer, hvilke af en samlet levering der får rampelyset (spotlight: true); resten bliver toasts.
+export function withSpotlights(acts, max = MAX_SPOTLIGHTS) {
+  let left = max;
+  return acts.map(act => {
+    if (!SPOT_KINDS.has(act?.kind)) return act;
+    const spotlight = left > 0;
+    if (spotlight) left--;
+    return { ...act, spotlight };
+  });
+}
+
+// Konfetti-regn: mange små udbrud spredt ud over hele bredden og et par sekunder, i stedet for ét
+// stort udbrud midt på skærmen. Hver bølge forskyder sine kolonner, så regnen dækker jævnt.
+// Giver [{ at (ms), x, y (andele 0..1), count }] — selve affyringen klarer celebrate.js.
+export function confettiRain({ duration = 3000, waves = 6, columns = 3, count = 40, top = .22 } = {}) {
+  const bursts = [];
+  for (let wave = 0; wave < waves; wave++) {
+    const shift = wave % 2 ? .75 : .25;
+    for (let column = 0; column < columns; column++) {
+      bursts.push({ at: Math.round(wave * duration / waves), x: (column + shift) / columns, y: wave % 2 ? top + .08 : top, count });
+    }
+  }
+  return bursts;
 }
 
 export const isFullAct = act => FULL_KINDS.has(act?.kind);

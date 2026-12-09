@@ -17,7 +17,7 @@ const sparkVertex = `
   void main() {
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPosition;
-    gl_PointSize = aAlpha > 0.0 ? aSize * uPixelRatio * (36.0 / -mvPosition.z) : 0.0;
+    gl_PointSize = aAlpha > 0.0 ? min(aSize * uPixelRatio * (36.0 / -mvPosition.z), 40.0 * uPixelRatio) : 0.0;
     vAlpha = aAlpha;
     vColor = aColor;
   }

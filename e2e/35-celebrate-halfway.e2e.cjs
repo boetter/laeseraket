@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 
-const PARTY = '.party-banner, .party-toast, .party-card, dialog.party-prize';
+const PARTY = '.party-banner, .party-toast, .party-spotlight, .party-card, .party-headline, dialog.party-prize';
 
 function remoteBook(fields) {
   const at = new Date().toISOString();

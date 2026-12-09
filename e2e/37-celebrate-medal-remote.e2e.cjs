@@ -1,4 +1,6 @@
-// S37: Alfreds femte bog kommer fra en anden enhed: medaljen "5 bøger" popper op her.
+// S37: Alfreds femte bog kommer fra en anden enhed: medaljen "5 bøger" popper op her (som stille
+// toast, fordi siden kører med "reducer bevægelse"). Bagefter, på prøvebænken med bevægelse:
+// rampelyset for de to første medaljer (uden at stjæle fokus) og præmiens tre trin.
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 
@@ -52,5 +54,65 @@ module.exports = {
     await toast.click();
     await toast.waitFor({ state: 'detached', timeout: 5_000 });
     assertNoErrors();
+
+    await spotlights(browser, server, helpers, cleanup);
+    await prize(browser, server, helpers, cleanup);
   }
 };
+
+async function bench(browser, server, helpers, cleanup, act) {
+  const opened = await helpers.openPage(browser, { reducedMotion: 'no-preference', viewport: { width: 390, height: 844 } });
+  cleanup(opened.context);
+  await opened.page.goto(`${server.url}/dev/celebrate.html`);
+  await opened.page.locator('.party-layer').waitFor({ state: 'attached' });
+  // Fokus står på en knap på siden, som et barn der lige har trykket "Tilføj".
+  await opened.page.locator('#bench button').first().focus();
+  await opened.page.evaluate(name => window.__party.show(name), act);
+  return opened;
+}
+
+// Fire medaljer på én gang: de to første får rampelyset, resten bliver toasts — og intet stjæler fokus.
+async function spotlights(browser, server, helpers, cleanup) {
+  const { page, assertNoErrors } = await bench(browser, server, helpers, cleanup, []);
+  await page.evaluate(async () => {
+    const { BADGES, READERS } = await import('/src/config.js');
+    const acts = ['books5', 'big300', 'pages1000', 'bookworm'].map((id, index) => ({ kind: 'badge', reader: READERS[index], avatar: '', badge: BADGES.find(b => b.id === id) }));
+    window.__party.show(acts);
+  });
+  const spot = page.locator('.party-spotlight[data-kind="badge"]');
+  await spot.waitFor({ timeout: 3_000 });
+  assert.match(await spot.textContent(), /Ny medalje til Marie!/);
+  assert.equal(await page.locator('.party-layer [role="status"]').textContent(), 'Ny medalje til Marie: 5 bøger');
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('#bench') !== null), true, 'fokus bliver på siden');
+  assert.equal(await page.locator('.party-layer').evaluate(node => getComputedStyle(node).pointerEvents), 'none', 'tryk uden for rampelyset går igennem');
+  // Et tryk springer videre til næste medalje, som også får rampelyset.
+  await spot.click();
+  await page.locator('.party-spotlight', { hasText: 'Ny medalje til Jacob!' }).waitFor({ timeout: 3_000 });
+  // Esc springer også videre; nummer tre og fire er toasts.
+  await page.keyboard.press('Escape');
+  const third = page.locator('.party-toast[data-kind="badge"]', { hasText: 'Ny medalje til Alfred!' });
+  await third.waitFor({ timeout: 3_000 });
+  assert.equal(await page.locator('.party-spotlight').count(), 0);
+  assertNoErrors();
+}
+
+// Præmien: først kun overskrift og fyrværkeri, så præmiekortet som en rigtig dialog med sit eget lærred.
+async function prize(browser, server, helpers, cleanup) {
+  const { page, assertNoErrors } = await bench(browser, server, helpers, cleanup, [{ kind: 'prize', prize: 'Legoland' }]);
+  await page.locator('.party-headline').waitFor({ timeout: 2_000 });
+  assert.equal(await page.locator('dialog.party-prize').count(), 0, 'ingen dialog i de første sekunder');
+  const dialog = page.locator('dialog.party-prize[open]');
+  await dialog.waitFor({ timeout: 5_000 });
+  assert.equal(await page.locator('.party-headline').count(), 0);
+  assert.equal(await dialog.locator('canvas.party-prize__confetti').count(), 1, 'konfettien har sit eget lærred over baggrunden');
+  assert.match(await dialog.textContent(), /20\.000 sider læst som familie/);
+  assert.match(await dialog.textContent(), /Legoland/);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Fejr videre 🎉', 'fokus på den primære knap');
+  // "Fejr videre" holder kortet fremme.
+  await page.keyboard.press('Enter');
+  assert.equal(await dialog.count(), 1);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached', timeout: 3_000 });
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('#bench') !== null), true, 'fokus kommer tilbage');
+  assertNoErrors();
+}

@@ -178,8 +178,9 @@ export function createPlanet(shared, kind) {
   return planet;
 }
 
-// pop: kort skalering af hele planeten, flagDrop: flaget falder ned på plads, haloBoost: ekstra glorie.
-export function updatePlanet(planet, time, { reached, dim, flagGrow = 1, glowPulse = 0, pop = 0, flagDrop = 0, haloBoost = 0 }) {
+// pop: kort skalering af hele planeten, flagDrop: flaget falder ned på plads, haloBoost: ekstra glorie,
+// flagWave: hvor kraftigt flaget blafrer (1 = en rolig brise).
+export function updatePlanet(planet, time, { reached, dim, flagGrow = 1, glowPulse = 0, pop = 0, flagDrop = 0, haloBoost = 0, flagWave = 1 }) {
   planet.group.scale.setScalar(1 + pop);
   planet.sphere.rotation.y = time * planet.style.spin + planet.style.seed;
   if (planet.clouds) {
@@ -204,6 +205,6 @@ export function updatePlanet(planet, time, { reached, dim, flagGrow = 1, glowPul
     planet.flag.group.position.y = planet.flagBaseY + flagDrop;
   }
   if (planet.flag) {
-    planet.flag.wave(time, 1);
+    planet.flag.wave(time, flagWave);
   }
 }

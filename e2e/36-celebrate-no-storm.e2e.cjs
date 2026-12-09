@@ -2,7 +2,7 @@
 // der opgraderes fra den gamle app, viser hverken banner, toast, kort eller præmie.
 const assert = require('node:assert/strict');
 
-const PARTY = '.party-banner, .party-toast, .party-card, dialog.party-prize';
+const PARTY = '.party-banner, .party-toast, .party-spotlight, .party-card, .party-headline, dialog.party-prize';
 const visibleTotal = state => state.books.filter(book => !book.deletedAt).reduce((sum, book) => sum + book.pages, 0);
 
 // Holder øje fra første øjeblik: selv en fejring, der kom og gik igen, tæller.

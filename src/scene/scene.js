@@ -6,38 +6,32 @@ import { createRocket } from './rocket.js';
 import { createPlanet, updatePlanet, PLANET_STYLES } from './planets.js';
 import { createRouteCurve, createRouteVisuals, besideRoute, PLANET_LAYOUT } from './route.js';
 import { createSky } from './sky.js';
-import { createEffects, FAMILY_COLORS } from './effects.js';
+import { createEffects } from './effects.js';
 import { fitView, viewDirection } from './camera.js';
+import { createPose, createRidePlan, sampleReturn, copyPose } from './ride.js';
+import {
+  AUTO_DOCK_DELAY, GOAL_SHOW_SECONDS, LAND_FLIGHT, LAND_SECONDS, VICTORY_SECONDS, dockPlacement, landingAt, planFireworks, victoryAt
+} from './goalshow.js';
 
 const FOV = 29;
 const ELEVATION = 29;
 const FOLLOW_THRESHOLD = 20;
-const RIDE_SECONDS = 6.2;
-const GOAL_SHOW_SECONDS = 6.2;
 const MILESTONE_SECONDS = 2.5;
+const RIDE_RETURN_SECONDS = 0.9;
+const LEAVE_SECONDS = 0.8;
+// Så længe følgekameraet holder en fejret planet i billedet (fejringen varer MILESTONE_SECONDS).
+const FOCUS_SECONDS = 3.2;
+// Overblikket på tablet-bredder zoomes ca. 17 % ind (se overviewZoom).
+const TABLET_ZOOM = 0.17;
+// Fyrværkeriet ved målet: kransens radius omkring planeten og hvor meget brede skærme zoomer ind.
+const FIREWORK_SPREAD = 3.4;
+const GOAL_PUSH_IN = 0.4;
 const FLAG_PLANT_SECONDS = 1.1;
-const CHEER_SECONDS = 3.4;
 const BOOST_HOLD_SECONDS = 0.75;
 const QUALITY_SAMPLE_MS = 2500;
 const CAPTION_SECONDS = 2.2;
 const CAPTION_RISE = 34;
 const SLOW_FRAME_MS = 40;
-// Fyrværkeriets farver: familiens fire farver, guld og hvid.
-const FIREWORK_PALETTES = [
-  ['#FF7AC3', '#FF7AC3', '#FFB3DD'],
-  ['#6FB4FF', '#6FB4FF', '#B5D9FF'],
-  ['#FFC94D', '#FFC94D', '#FFE7A3'],
-  ['#5CE08A', '#5CE08A', '#B4F2CB'],
-  ['#FFD36B', '#FFB238', '#FFF6DA'],
-  ['#FF7AC3', '#6FB4FF', '#FFC94D', '#5CE08A', '#FFFFFF']
-];
-// Bølger af raketter: starttid og antal. Den sidste er finalen i guld.
-const FIREWORK_WAVES = [
-  { at: 0, count: 4 },
-  { at: 1.0, count: 4 },
-  { at: 2.0, count: 5 },
-  { at: 3.15, count: 6, finale: true }
-];
 const MARK_KINDS = ['moon', 'rust', 'ice'];
 const MARK_LAYOUT = [PLANET_LAYOUT.moon, PLANET_LAYOUT.rust, PLANET_LAYOUT.ice];
 // Skal matche maskens udtoninger i scene.css (11 % foroven og forneden, 7 % i siderne).
@@ -50,6 +44,7 @@ const LABEL_GAP = 5;
 const LABEL_EDGE = 4;
 // Kameraets op-retning i verden (fast elevation, ingen azimut).
 const SCREEN_UP = new THREE.Vector3(0, Math.cos(THREE.MathUtils.degToRad(ELEVATION)), -Math.sin(THREE.MathUtils.degToRad(ELEVATION)));
+const SCREEN_RIGHT = new THREE.Vector3(1, 0, 0);
 
 let supportCache = null;
 
@@ -75,6 +70,11 @@ export function isSupported() {
 }
 
 const clamp01 = (value) => Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
+// Ved start står raketten med halen ved Start i stedet for midt i planeten. Forskydningen
+// fortoner sig over den første del af rejsen, så hver eneste bog stadig flytter raketten.
+const LAUNCH_PAD = 0.06;
+const LAUNCH_FADE = 0.16;
+const rocketShareOf = (share) => (share < LAUNCH_FADE ? LAUNCH_PAD + share * (1 - LAUNCH_PAD / LAUNCH_FADE) : share);
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const smooth = (edge0, edge1, x) => {
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
@@ -135,7 +135,8 @@ function createLabel(className, title, sub) {
   if (sub) {
     node.append(subNode);
   }
-  return { node, titleNode, subNode };
+  // box: hvor labelen sidst blev placeret (bruges til billedtekster og til at holde småting væk fra den).
+  return { node, titleNode, subNode, box: { visible: false, left: 0, top: 0, width: 0, height: 0 } };
 }
 
 export async function createScene(container, options = {}) {
@@ -294,6 +295,10 @@ export async function createScene(container, options = {}) {
     ride: null,
     goalPulse: 0,
     goalShow: null,
+    // level 1 = raketten står parkeret på præmieplaneten; rest = sekunder ved målet uden landing.
+    dock: { level: clamp01(options.share) >= 0.9999 ? 1 : 0, anim: null, rest: 0 },
+    // Planeten, der fejres lige nu: følgekameraet holder den i billedet sammen med raketten.
+    focus: null,
     paused: false,
     documentHidden: document.visibilityState === 'hidden',
     onScreen: true,
@@ -316,6 +321,11 @@ export async function createScene(container, options = {}) {
 
   let overviewDirty = true;
   let overview = null;
+  // Løftet om det første billede: true, når det er tegnet; false, hvis scenen nedlægges forinden.
+  let resolveReady;
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve;
+  });
   let frameHandle = 0;
   let clearTimer = 0;
   const direction = viewDirection(ELEVATION, 0);
@@ -360,7 +370,31 @@ export async function createScene(container, options = {}) {
     return 2 * Math.max(0, BOTTOM_FADE * state.height - bottomMargin) / state.height;
   }
 
+  // Hvor raketten står (eller er på vej hen): på ruten, eller parkeret på præmieplaneten.
+  function rocketAnchor(share, target) {
+    if (state.dock.level === 1 || state.dock.anim) {
+      dockPlacement(goal, 1.15, direction, target, tempQuaternion);
+      return target;
+    }
+    return route.pointAt(rocketShareOf(share), target);
+  }
+
+  function dockedRocketPoints() {
+    if (state.dock.level === 0 && !state.dock.anim) {
+      return [];
+    }
+    return [{ point: rocketAnchor(1, new THREE.Vector3()), radius: 1.3 }];
+  }
+
+  // Tablet-bredder: overblikket er lavt i forhold til bredden, så alt bliver småt. Her zoomes
+  // ind, så ruten fylder scenen; enderne må gerne nå ud i kanternes udtoning.
+  function overviewZoom() {
+    const w = state.width;
+    return 1 + TABLET_ZOOM * smooth(600, 700, w) * (1 - smooth(1000, 1160, w));
+  }
+
   function computeOverview() {
+    const zoom = overviewZoom();
     const labelSpace = 2 * 40 / state.height;
     const margins = { left: 26, right: 26, top: 10, bottom: 8 };
     const floor = routeFloor(margins.bottom);
@@ -373,11 +407,12 @@ export async function createScene(container, options = {}) {
     points.push(...planetPoints(goal));
     points.push({ point: goal.group.position.clone(), radius: goal.radius * 2.05 });
     points.push(labelPoint(goal, goalLabel, labelSpace));
+    points.push(...dockedRocketPoints());
     for (const stop of stops) {
       points.push(...planetPoints(stop.planet));
       points.push(labelPoint(stop.planet, stop.label, labelSpace));
     }
-    return fitView({
+    const view = fitView({
       points,
       direction,
       fov: FOV,
@@ -385,14 +420,30 @@ export async function createScene(container, options = {}) {
       height: state.height,
       margins
     });
+    if (zoom > 1) {
+      view.distance /= zoom;
+      view.pixelsPerUnit *= zoom;
+    }
+    return view;
+  }
+
+  function labelOf(planet) {
+    if (planet === home) {
+      return startLabel;
+    }
+    if (planet === goal) {
+      return goalLabel;
+    }
+    return stops.find((stop) => stop.planet === planet).label;
   }
 
   function computeFollow(share) {
     const labelSpace = 2 * 38 / state.height;
     const margins = { left: 30, right: 30, top: 8, bottom: 8 };
     const floor = routeFloor(margins.bottom);
-    const rocketPoint = route.pointAt(share);
-    const tangent = route.tangentAt(share);
+    const rocketShare = rocketShareOf(share);
+    const rocketPoint = rocketAnchor(share, new THREE.Vector3());
+    const tangent = route.tangentAt(rocketShare);
     const points = [
       { point: rocketPoint.clone(), radius: 1.25, below: floor },
       { point: rocketPoint.clone().addScaledVector(tangent, 3.2), radius: 0.6, below: floor },
@@ -400,16 +451,12 @@ export async function createScene(container, options = {}) {
     ];
     const next = stops.find((stop) => stop.mark.share > share + 0.002);
     const previous = [...stops].reverse().find((stop) => stop.mark.share <= share + 0.002);
-    const labelOf = (planet) => {
-      if (planet === home) {
-        return startLabel;
-      }
-      if (planet === goal) {
-        return goalLabel;
-      }
-      return stops.find((stop) => stop.planet === planet).label;
-    };
+    const added = new Set();
     const addPlanet = (planet) => {
+      if (added.has(planet)) {
+        return;
+      }
+      added.add(planet);
       points.push(...planetPoints(planet));
       points.push(labelPoint(planet, labelOf(planet), labelSpace));
     };
@@ -427,6 +474,9 @@ export async function createScene(container, options = {}) {
     if (share < 0.1) {
       addPlanet(home);
     }
+    if (state.focus) {
+      addPlanet(state.focus.planet);
+    }
     return fitView({
       points,
       direction,
@@ -438,85 +488,120 @@ export async function createScene(container, options = {}) {
     });
   }
 
+  // Målfesten: præmieplaneten, raketten på den og plads til fyrværkeriet rundt om.
+  function computeGoalView() {
+    const center = goal.group.position;
+    const points = [
+      { point: center.clone(), radius: goal.radius * 2.1 },
+      { point: center.clone().addScaledVector(SCREEN_UP, FIREWORK_SPREAD * 0.55), radius: FIREWORK_SPREAD * 0.95 },
+      labelPoint(goal, goalLabel, 2 * 40 / state.height),
+      ...dockedRocketPoints()
+    ];
+    return fitView({
+      points,
+      direction,
+      fov: FOV,
+      width: state.width,
+      height: state.height,
+      margins: { left: 12, right: 12, top: 6, bottom: 8 }
+    });
+  }
+
   function desiredView() {
     if (overviewDirty || !overview) {
       overview = computeOverview();
       overviewDirty = false;
     }
     state.mode = overview.pixelsPerUnit < FOLLOW_THRESHOLD ? 'follow' : 'overview';
-    return state.mode === 'follow' ? computeFollow(state.displayShare) : overview;
+    const view = state.mode === 'follow' ? computeFollow(state.displayShare) : overview;
+    if (!state.goalShow) {
+      return view;
+    }
+    // På smalle skærme fylder festen hele billedet; på brede glider kameraet et stykke ind mod den.
+    const show = computeGoalView();
+    const weight = state.mode === 'follow' ? 1 : GOAL_PUSH_IN;
+    show.target.lerp(view.target, 1 - weight);
+    show.distance = view.distance + (show.distance - view.distance) * weight;
+    return show;
   }
 
-  const lookTarget = new THREE.Vector3();
+  const tempQuaternion = new THREE.Quaternion();
   const tempA = new THREE.Vector3();
   const tempB = new THREE.Vector3();
   const tempC = new THREE.Vector3();
 
-  function updateCamera(dt) {
-    if (state.width <= 0 || state.height <= 0) {
-      return;
-    }
+  const basePose = createPose();
+  const ridePose = createPose();
+
+  // Den normale indramning (overblik eller følgekamera) med blid svæven og parallakse.
+  function updateBasePose(dt, calm) {
     const view = desiredView();
     if (!state.camInitialized || !live) {
       state.camTarget.copy(view.target);
       state.camDistance = view.distance;
       state.camInitialized = true;
     } else {
-      const k = 1 - Math.exp(-dt * 2.6);
+      // Under en fejring skal kameraet hurtigere frem til det, der fejres.
+      const rate = state.focus || state.goalShow ? 3.4 : 2.6;
+      const k = 1 - Math.exp(-dt * rate);
       state.camTarget.lerp(view.target, k);
       state.camDistance += (view.distance - state.camDistance) * k;
     }
-
-    // Blid svæven og et par graders parallakse fra mus/finger.
     let yaw = 0;
     let pitch = 0;
     if (live) {
       const k = 1 - Math.exp(-dt * 3);
       state.pointerEased.lerp(state.pointer, k);
-      yaw = state.pointerEased.x * 0.045 + Math.sin(state.time * 0.21) * 0.012;
-      pitch = -state.pointerEased.y * 0.03 + Math.sin(state.time * 0.17 + 1) * 0.008;
+      yaw = (state.pointerEased.x * 0.045 + Math.sin(state.time * 0.21) * 0.012) * calm;
+      pitch = (-state.pointerEased.y * 0.03 + Math.sin(state.time * 0.17 + 1) * 0.008) * calm;
     }
     tempA.copy(direction);
     tempA.applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
     tempB.crossVectors(tempA, THREE.Object3D.DEFAULT_UP).normalize();
     tempA.applyAxisAngle(tempB, pitch);
-    camera.position.copy(state.camTarget).addScaledVector(tempA, state.camDistance);
-    lookTarget.copy(state.camTarget);
+    basePose.eye.copy(state.camTarget).addScaledVector(tempA, state.camDistance);
+    basePose.look.copy(state.camTarget);
+    basePose.fov = FOV;
     if (live) {
-      camera.position.y += Math.sin(state.time * 0.5) * 0.06;
+      basePose.eye.y += Math.sin(state.time * 0.5) * 0.06 * calm;
     }
-    let fov = FOV;
+  }
 
-    if (state.ride) {
-      const p = Math.min(1, state.ride.elapsed / RIDE_SECONDS);
-      const weight = smooth(0, 0.24, p) * (1 - smooth(0.76, 1, p));
-      const look = smooth(0.3, 0.55, p) * (1 - smooth(0.72, 0.9, p));
-      const rocketPoint = rocket.root.position;
-      const tangent = route.tangentAt(state.displayShare, tempB);
-      tangent.y *= 0.3;
-      tangent.normalize();
-      tempC.copy(rocketPoint).addScaledVector(tangent, -5.6).add(new THREE.Vector3(0, 1.7, 0));
-      // Lidt ud til siden, så raketten ses skråt bagfra med koøjet synligt.
-      tempC.addScaledVector(tempA.set(-tangent.z, 0, tangent.x).normalize(), 1.6);
-      tempC.y += Math.sin(Math.PI * weight) * 1.2;
-      camera.position.lerp(tempC, weight);
-      const nextStop = stops.find((stop) => stop.mark.share > state.displayShare + 0.002);
-      const ahead = nextStop ? nextStop.planet.group.position : goal.group.position;
-      const chaseLook = rocketPoint.clone().addScaledVector(tangent, 2.4);
-      chaseLook.lerp(ahead, look);
-      lookTarget.lerp(chaseLook, weight);
-      fov = FOV + (44 - FOV) * weight;
+  function updateCamera(dt) {
+    if (state.width <= 0 || state.height <= 0) {
+      return;
     }
-    if (camera.fov !== fov) {
-      camera.fov = fov;
+    const ride = state.ride;
+    updateBasePose(dt, ride ? 1 - rideWeight() : 1);
+    let pose = basePose;
+    if (ride && ride.ending) {
+      pose = sampleReturn(ride.ending.from, basePose, ride.ending.elapsed, RIDE_RETURN_SECONDS, ridePose);
+    } else if (ride) {
+      pose = ride.plan.sample(ride.elapsed, basePose, ridePose);
+    }
+    camera.position.copy(pose.eye);
+    if (camera.fov !== pose.fov) {
+      camera.fov = pose.fov;
       camera.updateProjectionMatrix();
     }
-    camera.lookAt(lookTarget);
+    camera.lookAt(pose.look);
     if (state.boost > 0 && live) {
       camera.position.x += Math.sin(state.time * 61) * 0.025 * state.boost;
       camera.position.y += Math.sin(state.time * 47) * 0.02 * state.boost;
     }
     camera.updateMatrixWorld();
+  }
+
+  // Hvor meget af billedet flyveturen styrer lige nu (0 = normal indramning, 1 = helt på tur).
+  function rideWeight() {
+    const ride = state.ride;
+    if (!ride) {
+      return 0;
+    }
+    if (ride.ending) {
+      return 1 - ride.ending.elapsed / RIDE_RETURN_SECONDS;
+    }
+    return ride.plan.presence(ride.elapsed);
   }
 
   // --- Raketten ------------------------------------------------------------
@@ -527,10 +612,73 @@ export async function createScene(container, options = {}) {
   const side = new THREE.Vector3();
   const tangentBefore = new THREE.Vector3();
   const tangentAfter = new THREE.Vector3();
+  const routePosition = new THREE.Vector3();
+  const routeQuaternion = new THREE.Quaternion();
+  const dockPosition = new THREE.Vector3();
+  const dockQuaternion = new THREE.Quaternion();
+  const REST = { travel: 0, arc: 0, squash: 0, hop: 0, spin: 0, thrust: null };
+
+  // Landing på præmieplaneten: 'land' (fra ruten op på planeten), 'leave' (tilbage, hvis siderne
+  // bliver færre igen) og 'victory' (et sejrshop for en raket, der allerede står der).
+  function startDock(kind) {
+    state.dock.anim = { kind, elapsed: 0 };
+    state.dock.rest = 0;
+  }
+
+  function updateDock(dt) {
+    const dock = state.dock;
+    const atGoal = state.displayShare >= 0.9999 && !state.flight;
+    if (!live) {
+      dock.level = atGoal ? 1 : 0;
+      dock.anim = null;
+      return { ...REST, travel: dock.level };
+    }
+    if (!dock.anim) {
+      if (dock.level === 0 && atGoal) {
+        dock.rest += dt;
+        if (dock.rest >= AUTO_DOCK_DELAY) {
+          startDock('land');
+        }
+      } else if (dock.level === 1 && !atGoal) {
+        startDock('leave');
+      } else {
+        dock.rest = 0;
+      }
+    }
+    const anim = dock.anim;
+    if (!anim) {
+      return { ...REST, travel: dock.level };
+    }
+    anim.elapsed += dt;
+    const t = anim.elapsed;
+    if (anim.kind === 'land') {
+      if (t >= LAND_SECONDS) {
+        dock.level = 1;
+        dock.anim = null;
+        overviewDirty = true;
+        return { ...REST, travel: 1 };
+      }
+      return { ...REST, ...landingAt(t) };
+    }
+    if (anim.kind === 'victory') {
+      if (t >= VICTORY_SECONDS) {
+        dock.anim = null;
+        return { ...REST, travel: 1 };
+      }
+      return { ...REST, travel: 1, ...victoryAt(t) };
+    }
+    if (t >= LEAVE_SECONDS) {
+      dock.level = 0;
+      dock.anim = null;
+      overviewDirty = true;
+      return { ...REST };
+    }
+    return { ...REST, travel: 1 - easeInOut(t / LEAVE_SECONDS), thrust: 1.2 };
+  }
 
   function updateRocket(dt) {
-    const share = state.displayShare;
-    route.pointAt(share, rocket.root.position);
+    const share = rocketShareOf(state.displayShare);
+    route.pointAt(share, routePosition);
     route.tangentAt(share, forward);
     // Dæmpet dybderetning: raketten læses bedst i profil, også når ruten svinger mod kameraet.
     forward.z *= 0.55;
@@ -538,18 +686,32 @@ export async function createScene(container, options = {}) {
     upVector.set(0, 1, 0).addScaledVector(forward, -forward.y).normalize();
     side.crossVectors(forward, upVector);
     basis.makeBasis(forward, upVector, side);
-    rocket.root.quaternion.setFromRotationMatrix(basis);
+    routeQuaternion.setFromRotationMatrix(basis);
     // Udlign det meste af perspektivets størrelsesforskel på raketten, så den hverken
     // bliver en kæmpe tæt på kameraet eller en prik langt væk.
-    const basePose = tempC.copy(state.camTarget).addScaledVector(direction, state.camDistance);
-    const cameraDistance = Math.max(1, basePose.distanceTo(rocket.root.position));
+    const basePosition = tempC.copy(state.camTarget).addScaledVector(direction, state.camDistance);
+    const cameraDistance = Math.max(1, basePosition.distanceTo(routePosition));
     const reference = Math.max(1, state.camDistance);
-    rocket.root.scale.setScalar(1.15 * Math.pow(cameraDistance / reference, 0.8));
+    const scale = 1.15 * Math.pow(cameraDistance / reference, 0.8);
+    rocket.root.scale.setScalar(scale);
+
+    const pose = updateDock(dt);
+    const docked = pose.travel;
+    if (docked > 0) {
+      dockPlacement(goal, scale, direction, dockPosition, dockQuaternion);
+      rocket.root.position.lerpVectors(routePosition, dockPosition, docked);
+      rocket.root.position.y += pose.arc;
+      rocket.root.position.addScaledVector(tempA.set(1, 0, 0).applyQuaternion(dockQuaternion), pose.hop);
+      rocket.root.quaternion.slerpQuaternions(routeQuaternion, dockQuaternion, docked);
+    } else {
+      rocket.root.position.copy(routePosition);
+      rocket.root.quaternion.copy(routeQuaternion);
+    }
 
     route.tangentAt(Math.max(0, share - 0.015), tangentBefore);
     route.tangentAt(Math.min(1, share + 0.015), tangentAfter);
     const turn = tangentBefore.cross(tangentAfter).y;
-    const targetBank = THREE.MathUtils.clamp(-turn * 4.5, -0.55, 0.55);
+    const targetBank = THREE.MathUtils.clamp(-turn * 4.5, -0.55, 0.55) * (1 - docked);
     if (live) {
       rocket.bank.rotation.x += (targetBank - rocket.bank.rotation.x) * (1 - Math.exp(-dt * 3));
     } else {
@@ -561,16 +723,22 @@ export async function createScene(container, options = {}) {
     if (state.flight) {
       speed = Math.abs(state.flight.to - state.flight.from) / state.flight.duration;
     }
-    const thrust = 1 + state.boost * 1.9 + Math.min(1.0, speed * 16) + (state.ride ? 0.7 : 0);
+    const cruising = 1 + state.boost * 1.9 + Math.min(1.0, speed * 16) + (state.ride ? 0.7 : 0);
+    // Parkeret på planeten er motoren slukket; under hop og landing blusser den op.
+    const thrust = pose.thrust ?? cruising * (1 - docked);
     const flameWidth = 1 + (thrust - 1) * 0.4;
+    rocket.flame.visible = thrust > 0.02;
+    rocket.engineGlow.visible = thrust > 0.02;
     if (live) {
-      rocket.body.position.set(0, Math.sin(time * 1.85) * 0.07, 0);
-      rocket.body.rotation.z = Math.sin(time * 1.85 + 0.6) * 0.035;
+      const float = 1 - docked;
+      rocket.body.position.set(0, Math.sin(time * 1.85) * 0.07 * float, 0);
+      rocket.body.rotation.z = Math.sin(time * 1.85 + 0.6) * 0.035 * float;
       // Squash and stretch: et kort tryk sammen og så et spring frem, når der gives gas.
       const kickPhase = 1 - state.kick;
-      const squash = state.kick > 0 ? Math.sin(kickPhase * Math.PI * 2.5) * (1 - kickPhase) * 0.26 : 0;
+      const kick = state.kick > 0 ? Math.sin(kickPhase * Math.PI * 2.5) * (1 - kickPhase) * 0.26 : 0;
+      const squash = kick + pose.squash;
       rocket.body.scale.set(1 - squash, 1 + squash * 0.55, 1 + squash * 0.55);
-      rocket.body.position.x = state.kick > 0 ? Math.sin(kickPhase * Math.PI) * 0.3 : 0;
+      rocket.body.position.x = state.kick > 0 ? Math.sin(kickPhase * Math.PI) * 0.3 * float : 0;
       const flicker = 1 + Math.sin(time * 24.2) * 0.12 + Math.sin(time * 37.7) * 0.07;
       const wobble = Math.sin(time * 29) * 0.05;
       rocket.flame.scale.set(flicker * thrust, flameWidth + wobble, flameWidth + wobble);
@@ -578,13 +746,14 @@ export async function createScene(container, options = {}) {
       rocket.engineGlow.scale.setScalar(1.5 + (thrust - 1) * 0.9 + Math.sin(time * 19) * 0.12);
       rocket.engineGlow.material.opacity = Math.min(1, 0.75 + (thrust - 1) * 0.2);
       if (state.cheer) {
-        // Glæde ved målet: raketten hopper og vrikker.
+        // Glæde: raketten hopper og vrikker (ved målet længe, ved ankomsten på flyveturen kort).
         state.cheer.elapsed += dt;
         const t = state.cheer.elapsed;
-        const envelope = smooth(0, 0.25, t) * (1 - smooth(CHEER_SECONDS - 0.8, CHEER_SECONDS, t));
-        rocket.body.position.y += Math.abs(Math.sin(t * 5.2)) * 0.34 * envelope;
+        const length = state.cheer.duration;
+        const envelope = smooth(0, 0.2, t) * (1 - smooth(length * 0.7, length, t));
+        rocket.body.position.y += Math.abs(Math.sin(t * 5.2)) * 0.34 * envelope * float;
         rocket.body.rotation.z += Math.sin(t * 10.4) * 0.32 * envelope;
-        if (t >= CHEER_SECONDS) {
+        if (t >= length) {
           state.cheer = null;
         }
       }
@@ -592,16 +761,16 @@ export async function createScene(container, options = {}) {
       rocket.body.position.set(0, 0, 0);
       rocket.body.rotation.z = 0;
       rocket.body.scale.set(1, 1, 1);
-      rocket.flame.scale.set(thrust, flameWidth, flameWidth);
+      rocket.flame.scale.set(Math.max(0.001, thrust), flameWidth, flameWidth);
       rocket.engineGlow.scale.setScalar(1.5 + (thrust - 1) * 0.9);
     }
 
+    rocket.body.rotation.x = pose.spin;
     if (state.roll) {
       state.roll.elapsed += dt;
       const t = Math.min(1, state.roll.elapsed / state.roll.duration);
-      rocket.body.rotation.x = easeInOut(t) * Math.PI * 2;
+      rocket.body.rotation.x += easeInOut(t) * Math.PI * 2;
       if (t >= 1) {
-        rocket.body.rotation.x = 0;
         state.roll = null;
       }
     }
@@ -609,7 +778,7 @@ export async function createScene(container, options = {}) {
     if (state.boostSparks > 0 && live) {
       state.boostSparks -= dt;
       const nozzle = rocket.body.localToWorld(tempA.set(rocket.tailOffset, 0, 0));
-      const backwards = tempB.copy(forward).negate();
+      const backwards = tempB.set(-1, 0, 0).applyQuaternion(rocket.root.quaternion);
       effects.emit({
         origin: nozzle,
         count: 11,
@@ -640,14 +809,22 @@ export async function createScene(container, options = {}) {
     updatePlanet(home, time, { reached: 1, dim: 0 });
     const pulse = live ? 0.5 + 0.5 * Math.sin(time * 1.96) : 0.5;
     const showPulse = goalShowPulse();
-    updatePlanet(goal, time, { reached: 1, dim: 0, glowPulse: pulse + state.goalPulse + showPulse, pop: showPulse * 0.045 });
+    // Flaget på præmieplaneten blafrer vildt under festen.
+    const flagWave = 1 + 1.6 * Math.min(1, showPulse);
+    updatePlanet(goal, time, { reached: 1, dim: 0, glowPulse: pulse + state.goalPulse + showPulse, pop: showPulse * 0.045 + state.goalPulse * 0.03, flagWave });
     if (state.goalPulse > 0 && live) {
-      state.goalPulse = Math.max(0, state.goalPulse - dt * 0.4);
+      state.goalPulse = Math.max(0, state.goalPulse - dt * 0.8);
     }
     if (state.goalShow && live) {
       state.goalShow.elapsed += dt;
       if (state.goalShow.elapsed >= GOAL_SHOW_SECONDS) {
         state.goalShow = null;
+      }
+    }
+    if (state.focus && live) {
+      state.focus.elapsed += dt;
+      if (state.focus.elapsed >= FOCUS_SECONDS) {
+        state.focus = null;
       }
     }
     for (const stop of stops) {
@@ -728,6 +905,7 @@ export async function createScene(container, options = {}) {
       && x >= state.width * SIDE_FADE && x <= state.width * (1 - SIDE_FADE)
       && centerY >= state.height * TOP_FADE && centerY <= state.height * (1 - BOTTOM_FADE);
     label.node.classList.toggle('is-hidden', !visible);
+    label.box.visible = visible;
     if (!visible) {
       return;
     }
@@ -751,7 +929,13 @@ export async function createScene(container, options = {}) {
     let left = x - labelWidth / 2;
     left = Math.min(Math.max(left, LABEL_EDGE), state.width - LABEL_EDGE - labelWidth);
     top = Math.min(Math.max(top, LABEL_EDGE), state.height - LABEL_EDGE - labelHeight);
-    label.node.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
+    // translate (ikke transform): så kan CSS-pulsen skalere labelen om dens egen midte.
+    label.node.style.translate = `${left.toFixed(1)}px ${top.toFixed(1)}px`;
+    Object.assign(label.box, { left, top, width: labelWidth, height: labelHeight });
+  }
+
+  function allLabels() {
+    return [startLabel, goalLabel, ...stops.map((stop) => stop.label)];
   }
 
   function updateLabels() {
@@ -763,7 +947,34 @@ export async function createScene(container, options = {}) {
     placeCaption();
   }
 
-  // --- Billedtekst over raketten (say) --------------------------------------
+  // Pulsen spilles forfra hver gang: klassen fjernes, layoutet beregnes, og klassen sættes igen.
+  function pulseLabel(label) {
+    label.node.classList.remove('is-pulse');
+    void label.node.offsetWidth;
+    label.node.classList.add('is-pulse');
+  }
+
+  // Svævende bøger og sten må aldrig ligge oven i en label: rammer de én, skrumper de væk, til der er fri bane.
+  const floaterPoint = new THREE.Vector3();
+
+  function clearFloaters(dt) {
+    const labels = allLabels().filter((label) => label.box.visible);
+    const pixelsPerUnit = state.height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    for (const floater of sky.floaters) {
+      floaterPoint.copy(floater.object.position).applyMatrix4(camera.matrixWorldInverse);
+      const depth = Math.max(0.1, -floaterPoint.z);
+      floaterPoint.copy(floater.object.position).project(camera);
+      const x = (floaterPoint.x * 0.5 + 0.5) * state.width;
+      const y = (-floaterPoint.y * 0.5 + 0.5) * state.height;
+      const reach = floater.radius * pixelsPerUnit / depth + 6;
+      const blocked = labels.some(({ box }) => x > box.left - reach && x < box.left + box.width + reach
+        && y > box.top - reach && y < box.top + box.height + reach);
+      const target = blocked ? 1 : 0;
+      floater.hidden = live && dt > 0 ? floater.hidden + (target - floater.hidden) * (1 - Math.exp(-dt * 10)) : target;
+    }
+  }
+
+  // --- Billedtekster: over raketten (say) eller over en planet på flyveturen ----
 
   let caption = null;
   let captionTimer = 0;
@@ -776,23 +987,48 @@ export async function createScene(container, options = {}) {
     }
   }
 
+  // Hvor billedteksten kan stå: x, og hvor den slutter foroven (above) eller begynder forneden (below).
+  function captionAnchor(anchor) {
+    if (!anchor) {
+      measureRocket();
+      return { x: rocketBox.x, above: rocketBox.y - rocketBox.radius * 0.95, below: null };
+    }
+    const label = labelOf(anchor);
+    edge.copy(anchor.group.position).addScaledVector(SCREEN_UP, anchor.radius * 1.15).project(camera);
+    const x = (edge.x * 0.5 + 0.5) * state.width;
+    let above = (-edge.y * 0.5 + 0.5) * state.height - 4;
+    edge.copy(anchor.group.position).addScaledVector(SCREEN_UP, -anchor.radius * 1.1).project(camera);
+    let below = (-edge.y * 0.5 + 0.5) * state.height + 4;
+    if (label.box.visible) {
+      above = Math.min(above, label.box.top - 4);
+      if (label.box.top > below - 8) {
+        below = label.box.top + label.box.height + 4;
+      }
+    }
+    return { x, above, below };
+  }
+
   function placeCaption() {
     if (!caption) {
       return;
     }
-    measureRocket();
+    const { x, above, below } = captionAnchor(caption.anchor);
     const width = caption.node.offsetWidth;
     const height = caption.node.offsetHeight;
     // Teksten stiger op til CAPTION_RISE px over sit udgangspunkt; den plads holdes fri for kanten.
     const rise = live ? CAPTION_RISE : 0;
-    let left = rocketBox.x - width / 2;
-    let top = rocketBox.y - rocketBox.radius * 0.95 - height;
+    let left = x - width / 2;
+    let top = above - height;
+    // Ingen plads over planeten: så står teksten under den (og dens label) i stedet for oven i den.
+    if (below !== null && top < LABEL_EDGE + rise && below + height < state.height - LABEL_EDGE) {
+      top = below;
+    }
     left = Math.min(Math.max(left, LABEL_EDGE), state.width - LABEL_EDGE - width);
     top = Math.min(Math.max(top, LABEL_EDGE + rise), state.height - LABEL_EDGE - height);
     caption.node.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`;
   }
 
-  function say(text) {
+  function say(text, anchor = null) {
     if (state.destroyed) {
       return;
     }
@@ -805,7 +1041,7 @@ export async function createScene(container, options = {}) {
     inner.textContent = String(text ?? '');
     node.append(inner);
     labelLayer.append(node);
-    caption = { node };
+    caption = { node, anchor };
     placeCaption();
     if (still) {
       // Stillbilleder er faste: teksten bliver stående, til den afløses.
@@ -854,12 +1090,7 @@ export async function createScene(container, options = {}) {
       }
     }
     if (state.ride) {
-      state.ride.elapsed += dt;
-      if (state.ride.elapsed >= RIDE_SECONDS) {
-        const { resolve } = state.ride;
-        state.ride = null;
-        resolve();
-      }
+      advanceRide(dt);
     }
     if (state.boostHold > 0) {
       state.boostHold = Math.max(0, state.boostHold - dt);
@@ -871,7 +1102,9 @@ export async function createScene(container, options = {}) {
     updateCamera(dt);
     updateRocket(dt);
     updatePlanets(dt);
-    routeVisuals.update(state.displayShare, state.time);
+    const glint = state.ride && !state.ride.ending ? state.ride.plan.travelShare(state.ride.elapsed) : null;
+    routeVisuals.update(state.displayShare, state.time, rocketShareOf(state.displayShare), glint ?? -1);
+    clearFloaters(dt);
     sky.update(state.time);
     effects.update(dt, camera);
   }
@@ -879,10 +1112,89 @@ export async function createScene(container, options = {}) {
   function render() {
     renderer.render(scene, camera);
     updateLabels();
-    if (!state.ready) {
-      state.ready = true;
-      container.dispatchEvent(new CustomEvent('scene:ready'));
+    if (!live) {
+      // Stillbilleder tegnes kun én gang: står en bog eller sten oven i en label, tegnes der om uden den.
+      const before = sky.floaters.map((floater) => floater.hidden).join();
+      clearFloaters(0);
+      if (sky.floaters.map((floater) => floater.hidden).join() !== before) {
+        sky.update(state.time);
+        renderer.render(scene, camera);
+      }
     }
+    if (!state.ready) {
+      settleReady(true);
+    }
+  }
+
+  function settleReady(drawn) {
+    state.ready = true;
+    resolveReady(drawn);
+    container.dispatchEvent(new CustomEvent('scene:ready', { detail: { drawn } }));
+  }
+
+  // --- Flyveturen --------------------------------------------------------------
+
+  function advanceRide(dt) {
+    const ride = state.ride;
+    if (ride.ending) {
+      ride.ending.elapsed += dt;
+      if (ride.ending.elapsed >= RIDE_RETURN_SECONDS) {
+        endRide();
+      }
+      return;
+    }
+    const before = ride.elapsed;
+    ride.elapsed += dt;
+    for (const moment of ride.plan.moments) {
+      if (moment.at > before && moment.at <= ride.elapsed) {
+        rideMoment(moment);
+      }
+    }
+    if (ride.elapsed >= ride.plan.duration) {
+      endRide();
+    }
+  }
+
+  function rideMoment(moment) {
+    if (moment.kind === 'start') {
+      pulseLabel(startLabel);
+    } else if (moment.kind === 'stop') {
+      const { stop } = moment;
+      pulseLabel(stop.label);
+      stop.party = { elapsed: 0.15 };
+      const center = stop.planet.group.position;
+      effects.ring(center, { color: '#FFC94D', from: stop.planet.radius, to: stop.planet.radius * 3.4, life: 0.9, strength: 0.8 });
+      sparkleAt(center, 70, ['#FFC94D', '#FFE29A', '#FFFFFF'], { speed: [1.6, 3], life: [0.7, 1.2], size: [3, 6], gravity: 0.5, round: true });
+      say(`${stop.mark.label} sider ✓`, stop.planet);
+    } else if (moment.kind === 'arrive') {
+      // Kameraet er helt tæt på: et kort spark og en flamme, der blusser op, men ingen gnistregn i linsen.
+      state.boost = 1;
+      state.boostHold = 0.4;
+      state.kick = 1;
+      state.cheer = { elapsed: 0, duration: 1.1 };
+      say('Her er vi!');
+    } else if (moment.kind === 'prize') {
+      state.goalPulse = 1.4;
+      pulseLabel(goalLabel);
+      effects.ring(goal.group.position, { color: '#C9B4FF', from: goal.radius, to: goal.radius * 3.2, life: 1.1, strength: 0.7 });
+      sparkleAt(goal.group.position, 80, ['#C9B4FF', '#FFC94D', '#FFFFFF'], { speed: [2, 3.4], life: [0.8, 1.3], size: [3.5, 6.5], gravity: 0.4, round: true });
+    }
+  }
+
+  function endRide() {
+    const { resolve } = state.ride;
+    state.ride = null;
+    resolve();
+  }
+
+  // Et tryk under turen: kameraet glider roligt hjem fra der, hvor det er, og turen slutter.
+  function interruptRide() {
+    const ride = state.ride;
+    if (!ride || ride.ending) {
+      return;
+    }
+    ride.ending = { from: copyPose(createPose(), ridePose), elapsed: 0 };
+    removeCaption();
   }
 
   function frame(now) {
@@ -944,8 +1256,9 @@ export async function createScene(container, options = {}) {
       state.fpsWindowStart = performance.now();
       state.frames = 0;
     } else {
-      // Kan løkken ikke køre, må ingen animation hænge og vente på den.
-      finishTransients();
+      // Kan løkken ikke køre, må ingen flyvning hænge og vente på den. Flyveturen står
+      // derimod bare stille på pause og fortsætter, når scenen kan ses igen.
+      finishFlight();
     }
     requestFrame();
   }
@@ -963,9 +1276,7 @@ export async function createScene(container, options = {}) {
   function finishTransients() {
     finishFlight();
     if (state.ride) {
-      const { resolve } = state.ride;
-      state.ride = null;
-      resolve();
+      endRide();
     }
   }
 
@@ -1068,6 +1379,10 @@ export async function createScene(container, options = {}) {
     const moved = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y);
     const quick = performance.now() - pointerStart.time < 700;
     pointerStart = null;
+    if (moved < 12 && quick && state.ride) {
+      interruptRide();
+      return;
+    }
     if (moved < 12 && quick && rocketHit(event.clientX, event.clientY)) {
       tapRocket();
       container.dispatchEvent(new CustomEvent('scene:rockettap'));
@@ -1199,72 +1514,79 @@ export async function createScene(container, options = {}) {
   }
 
   function burstAt(origin, palette, { big = false } = {}) {
-    const scale = big ? 1.25 : 1;
-    sparkleAt(origin, big ? 190 : 150, palette, {
-      speed: [3.4 * scale, 4.4 * scale],
+    const scale = big ? 1.2 : 1;
+    sparkleAt(origin, big ? 170 : 140, palette, {
+      speed: [2.9 * scale, 3.7 * scale],
       life: [1.3, 2.0],
-      size: [5, 9.5],
-      gravity: 1.25,
-      drag: 1.25,
+      size: [6, 11],
+      gravity: 1.1,
+      drag: 1.3,
       round: true
     });
-    sparkleAt(origin, 36, ['#FFFFFF', '#FFF4D6'], { speed: [0.6, 2.8], life: [0.9, 1.7], size: [2.5, 4.5], gravity: 0.7, drag: 1.4 });
-    effects.ring(origin, { color: palette[0], from: 0.2, to: big ? 2.2 : 1.7, life: 0.45, strength: 0.5 });
+    sparkleAt(origin, 34, ['#FFFFFF', '#FFF4D6'], { speed: [0.6, 2.4], life: [0.9, 1.6], size: [3, 5], gravity: 0.6, drag: 1.4 });
+    effects.ring(origin, { color: palette[0], from: 0.2, to: big ? 2.1 : 1.6, life: 0.45, strength: 0.55 });
   }
 
-  // Et fyrværkeri over hele scenen: salver stiger op nedefra og springer ud i forskellige dybder.
-  function launchFireworks() {
-    const showRandom = createRandom(4242);
-    let paletteIndex = 0;
-    for (const wave of FIREWORK_WAVES) {
-      for (let i = 0; i < wave.count; i += 1) {
-        const lane = (i + 0.2 + showRandom() * 0.6) / wave.count;
-        const x = -12 + lane * 24;
-        const z = -5 + showRandom() * 7.5;
-        const apex = new THREE.Vector3(x, 1.6 + showRandom() * 3.2, z);
-        const from = new THREE.Vector3(x + (showRandom() - 0.5) * 3, -7.5, z + 1.5);
-        const palette = wave.finale && i % 2 === 0 ? FIREWORK_PALETTES[4] : FIREWORK_PALETTES[paletteIndex % FIREWORK_PALETTES.length];
-        paletteIndex += 1;
-        const delay = wave.at + showRandom() * 0.35;
-        effects.schedule(delay, () => {
-          effects.launch({
-            from,
-            to: apex,
-            duration: 0.85 + showRandom() * 0.3,
-            trailColors: wave.finale ? ['#FFE29A', '#FFFFFF'] : ['#FFE29A', '#FFC94D', palette[0]],
-            onBurst: (origin) => burstAt(origin, palette, { big: wave.finale })
-          });
+  // Fyrværkeriet: salver stiger op og springer ud i en krans rundt om præmieplaneten.
+  // delay: sekunder til raketten lander (den første bølge følger landingen).
+  function launchFireworks(delay) {
+    const shells = planFireworks(goal.group.position, SCREEN_RIGHT, SCREEN_UP, createRandom(4242), FIREWORK_SPREAD);
+    for (const shell of shells) {
+      effects.schedule(delay + shell.delay, () => {
+        effects.launch({
+          from: shell.from,
+          to: shell.to,
+          duration: shell.duration,
+          trailColors: shell.finale ? ['#FFE29A', '#FFFFFF'] : ['#FFE29A', '#FFC94D', shell.palette[0]],
+          onBurst: (origin) => burstAt(origin, shell.palette, { big: shell.finale })
         });
-      }
+      });
     }
   }
 
-  function celebrate(kind, markShare) {
-    if (kind === 'goal') {
-      const center = goal.group.position.clone();
-      state.goalPulse = 1.2;
-      state.goalShow = { elapsed: 0 };
-      effects.ring(center, { color: '#C9B4FF', from: 1.5, to: 6.5, life: 1.4, strength: 0.8 });
-      effects.ring(center, { color: '#FFC94D', from: 1, to: 5, life: 1.2, delay: 0.25, strength: 0.8 });
-      sparkleAt(center, 120, ['#FFC94D', '#FFFFFF', '#C9B4FF'], { speed: [2.5, 4.5], life: [1.0, 1.6], size: [4, 8], gravity: 0.8, drag: 1.4 });
-      launchFireworks();
-      if (live) {
-        state.roll = { elapsed: 0, duration: 1.1 };
-        state.cheer = { elapsed: 0 };
-        wake();
+  // Landingen: guldstøv ved fødderne og en ring af lys hen over planeten.
+  function touchdown() {
+    const base = goal.group.position.clone().addScaledVector(rocketAnchor(1, tempB).sub(goal.group.position).normalize(), goal.radius);
+    effects.ring(base, { color: '#FFFFFF', from: 0.2, to: 1.8, life: 0.6, strength: 0.9 });
+    sparkleAt(base, 90, ['#FFE29A', '#FFC94D', '#FFFFFF'], { speed: [1.8, 3.6], life: [0.6, 1.2], size: [4, 8], gravity: 1.4, drag: 1.8 });
+    effects.ring(goal.group.position, { color: '#C9B4FF', from: 1.5, to: 6.5, life: 1.4, strength: 0.85 });
+    effects.ring(goal.group.position, { color: '#FFC94D', from: 1, to: 5, life: 1.2, delay: 0.2, strength: 0.85 });
+    sparkleAt(goal.group.position, 120, ['#FFC94D', '#FFFFFF', '#C9B4FF'], { speed: [2.5, 4.2], life: [1.0, 1.6], size: [4, 8], gravity: 0.8, drag: 1.4 });
+  }
+
+  function celebrateGoal() {
+    state.goalPulse = 1.2;
+    const reached = state.share >= 0.9999;
+    if (!live) {
+      // Stillbillede: raketten står på planeten midt i festen, med salver sprunget ud og flere på vej op.
+      state.goalPulse = 0.6;
+      touchdown();
+      launchFireworks(-0.95);
+      advance(0);
+      snapshotEffects(2.4);
+      requestFrame();
+      return;
+    }
+    // Raketten skal være fremme, før festen går i gang: er den stadig på vej, venter landingen på den.
+    const flightLeft = state.flight ? state.flight.duration - state.flight.elapsed : 0;
+    let landsIn = 0.95;
+    if (reached && state.dock.level === 1 && !state.dock.anim) {
+      startDock('victory');
+    } else if (reached && !state.dock.anim) {
+      if (flightLeft > 0) {
+        state.dock.rest = AUTO_DOCK_DELAY;
       } else {
-        // Stillbillede: midt i showet, med de første salver sprunget ud og de næste på vej op.
-        state.goalPulse = 0.6;
-        state.goalShow = null;
-        advance(0);
-        snapshotEffects(2.15);
-        requestFrame();
+        startDock('land');
       }
-      return;
+      landsIn = flightLeft + LAND_FLIGHT;
     }
-    if (kind !== 'milestone') {
-      return;
-    }
+    state.goalShow = { elapsed: Math.min(0, 0.95 - landsIn) };
+    effects.schedule(landsIn, touchdown);
+    launchFireworks(landsIn - 0.95);
+    wake();
+  }
+
+  function celebrateMilestone(markShare) {
     let stop = stops.find((entry) => Math.abs(entry.mark.share - markShare) < 1e-4);
     if (!stop && stops.length) {
       stop = stops.reduce((best, entry) => (Math.abs(entry.mark.share - markShare) < Math.abs(best.mark.share - markShare) ? entry : best));
@@ -1290,6 +1612,7 @@ export async function createScene(container, options = {}) {
       stop.flagGrow = 0;
       stop.flagDrop = 0.9;
       stop.party = { elapsed: 0 };
+      state.focus = { planet: stop.planet, elapsed: 0 };
       wake();
     } else {
       stop.flagGrow = 1;
@@ -1298,6 +1621,14 @@ export async function createScene(container, options = {}) {
       advance(0);
       snapshotEffects(0.6);
       requestFrame();
+    }
+  }
+
+  function celebrate(kind, markShare) {
+    if (kind === 'goal') {
+      celebrateGoal();
+    } else if (kind === 'milestone') {
+      celebrateMilestone(markShare);
     }
   }
 
@@ -1312,7 +1643,18 @@ export async function createScene(container, options = {}) {
     const promise = new Promise((resolve) => {
       resolveRide = resolve;
     });
-    state.ride = { elapsed: 0, resolve: resolveRide, promise };
+    const docked = state.dock.level === 1 && !state.dock.anim;
+    const plan = createRidePlan({
+      route,
+      travelled: state.displayShare,
+      rocketShare: docked ? 1 : rocketShareOf(state.displayShare),
+      rocketPoint: () => rocket.root.position,
+      stops,
+      home,
+      goal,
+      aspect: state.width / state.height
+    });
+    state.ride = { plan, elapsed: 0, ending: null, resolve: resolveRide, promise };
     wake();
     return promise;
   }
@@ -1366,6 +1708,9 @@ export async function createScene(container, options = {}) {
       return;
     }
     finishTransients();
+    if (!state.ready) {
+      settleReady(false);
+    }
     state.destroyed = true;
     if (frameHandle) {
       cancelAnimationFrame(frameHandle);
@@ -1441,10 +1786,11 @@ export async function createScene(container, options = {}) {
 
   return {
     [DEBUG_LAYOUT]: debugLayout,
+    ready,
     setShare,
     setMarks,
     boost,
-    say,
+    say: (text) => say(text),
     celebrate,
     ride,
     setPaused,

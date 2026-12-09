@@ -1,6 +1,7 @@
 // Prøvebænk for fejringerne (src/ui/celebrate.js) med en lille falsk ctx. Kun til udvikling.
 //   ?still=1          frys bevægelse (skærmbilleder)
-//   ?act=badge|rank|goal|m25|m50|m75|prize|more|news|all   vis et akt med det samme
+//   ?act=badge|rank|goal|m25|m50|m75|prize|more|news|medals|all   vis et akt med det samme
+//   ?notice=1         læg en besked med "Fortryd" nederst, som efter "Tilføj bog"
 //   window.__party    fejringsobjektet, så test og konsol kan kalde show() direkte
 import { BADGES, RANKS, READERS } from '/src/config.js';
 import { $, button, el, reducedMotion } from '/src/ui/dom.js';
@@ -57,16 +58,21 @@ const remoteHalfway = {
 };
 
 const show = (...keys) => party.show(keys.map(key => SAMPLES[key]));
+// Fire medaljer på én gang (som ved en import): de to første får rampelyset, resten bliver toasts.
+const medals = () => party.show(['books5', 'big300', 'pages1000', 'bookworm'].map((id, index) => ({ ...SAMPLES.badge, reader: READERS[index], badge: badge(id) })));
+// Beskeden nederst, som forsiden viser efter "Tilføj bog": toasts skal lægge sig over den.
+const notice = () => ctx.announce('“Ringenes Herre” er tilføjet.', { action: { label: 'Fortryd', run: () => {} } });
 const all = () => show('news', 'badge', 'rank', 'goal', 'm50', 'more', 'prize');
 
 $('#bench').append(el('section', {}, [
   el('h2', {}, 'Vis ét akt'),
   el('div', { class: 'row' }, [
     button('Nyhed', () => show('news')),
-    button('Medalje', () => show('badge')),
+    button('Medalje (rampelys)', () => show('badge')),
     button('Lang medalje', () => show('long')),
-    button('Rang', () => show('rank')),
+    button('Rang (rampelys)', () => show('rank')),
     button('Rang fra en anden enhed', () => party.show([SAMPLES.rank], { local: false })),
+    button('Fire medaljer (2 rampelys + 2 toasts)', medals),
     button('Mål', () => show('goal')),
     button('25 %', () => show('m25')),
     button('Halvvejs', () => show('m50'), 'btn btn--gold'),
@@ -78,12 +84,15 @@ $('#bench').append(el('section', {}, [
   el('div', { class: 'row' }, [
     button('Alt på én gang', all, 'btn btn--primary'),
     button('Planlæg: HALVVEJS fra en anden enhed', () => party.handle(remoteHalfway, state)),
-    button('Ti medaljer (køen holder max 8)', () => party.show(Array.from({ length: 10 }, (_, index) => ({ ...SAMPLES.badge, badge: BADGES[index] }))))
+    button('Ti medaljer (køen holder max 8)', () => party.show(Array.from({ length: 10 }, (_, index) => ({ ...SAMPLES.badge, badge: BADGES[index] })))),
+    button('Besked med Fortryd nederst', notice)
   ]),
   el('p', { class: 'muted gap-top' }, `planCelebrations(remoteHalfway) → ${planCelebrations(remoteHalfway, state).map(act => act.kind).join(', ')}`)
 ]));
 
 scatterStars($('#stars'));
+if (params.get('notice') === '1') notice();
 const first = params.get('act');
 if (first === 'all') all();
+else if (first === 'medals') medals();
 else if (first && SAMPLES[first]) show(first);

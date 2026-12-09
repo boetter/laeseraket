@@ -85,6 +85,7 @@ const ribbonFragment = `
   uniform float uShare;
   uniform float uTime;
   uniform float uGlow;
+  uniform float uGlint;
   uniform vec3 uColorTail;
   uniform vec3 uColorHead;
   varying vec2 vUv;
@@ -97,14 +98,16 @@ const ribbonFragment = `
     vec3 color = mix(uColorTail, uColorHead, smoothstep(0.0, 1.0, along));
     float pulse = 0.5 + 0.5 * sin(vUv.x * 160.0 - uTime * 3.0);
     float headFade = smoothstep(0.0, 0.004, uShare - vUv.x);
+    // Et lysglimt, der løber hen ad sporet under flyveturen (uGlint < 0: intet glimt).
+    float glint = uGlint < 0.0 ? 0.0 : exp(-pow((vUv.x - uGlint) / 0.014, 2.0));
     if (uGlow > 0.5) {
-      float alpha = pow(facing, 1.6) * (0.42 + 0.3 * along) * headFade;
-      gl_FragColor = vec4(color, alpha);
+      float alpha = pow(facing, 1.6) * (0.42 + 0.3 * along + glint * 0.6) * headFade;
+      gl_FragColor = vec4(mix(color, vec3(1.0, 0.9, 0.6), glint * 0.6), alpha);
     } else {
       // Kernen lyser helt ud til starten: hele den fløjne strækning skal læses som "så langt er vi nået".
       float light = 0.95 + 0.2 * facing + pulse * 0.1;
       vec3 hot = mix(color * light, vec3(1.0, 0.93, 0.75), pow(facing, 3.0) * 0.35);
-      gl_FragColor = vec4(hot, headFade);
+      gl_FragColor = vec4(mix(hot, vec3(1.0, 0.98, 0.9), glint * 0.85), headFade);
     }
   }
 `;
@@ -116,7 +119,8 @@ const dotsVertex = `
   void main() {
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPosition;
-    gl_PointSize = aAlpha > 0.0 ? (9.0 * uPixelRatio) * (12.0 / -mvPosition.z) : 0.0;
+    // Tæt på kameraet (flyveturen) må prikkerne ikke vokse til store klatter.
+    gl_PointSize = aAlpha > 0.0 ? min((9.0 * uPixelRatio) * (12.0 / -mvPosition.z), 11.0 * uPixelRatio) : 0.0;
     vAlpha = aAlpha;
   }
 `;
@@ -137,6 +141,7 @@ export function createRouteVisuals(shared, route) {
   const uniforms = {
     uShare: { value: 0 },
     uTime: { value: 0 },
+    uGlint: { value: -1 },
     uColorTail: { value: new THREE.Color('#FF7420') },
     uColorHead: { value: new THREE.Color('#FFC04A') }
   };
@@ -204,8 +209,11 @@ export function createRouteVisuals(shared, route) {
       beads.push({ share, sprite: bead });
       return bead;
     },
-    update(share, time) {
+    // rocketShare: hvor raketten står; prikkerne foran den starter først ved dens næse.
+    // glint: hvor på sporet lysglimtet er (-1 = intet).
+    update(share, time, rocketShare = share, glint = -1) {
       uniforms.uShare.value = share;
+      uniforms.uGlint.value = glint;
       uniforms.uTime.value = time;
       const spacing = 1 / dotCount;
       const phase = (time * 0.012) % spacing;
@@ -215,7 +223,7 @@ export function createRouteVisuals(shared, route) {
         dotPositions[i * 3] = point.x;
         dotPositions[i * 3 + 1] = point.y;
         dotPositions[i * 3 + 2] = point.z;
-        const ahead = u - share;
+        const ahead = u - rocketShare;
         dotAlpha[i] = ahead > 0.012 && u < 0.995 ? Math.min(1, (ahead - 0.012) * 30) * 0.75 : 0;
       }
       dotGeometry.attributes.position.needsUpdate = true;
