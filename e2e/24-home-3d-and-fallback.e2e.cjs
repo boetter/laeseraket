@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 // Ingen konsolfejl er forventet på forsiden.
 const ALLOW = [];
-const waitValue = (page, value) => page.waitForFunction(v => document.querySelector('#hero-total')?.dataset.value === String(v), value, { timeout: 10_000 });
+const { waitForTotal: waitValue } = require('./helpers.cjs');
 
 // Ingen ændringer af data i dette scenarie: localStorage og serveren skal være præcis som før.
 async function assertDataUntouched(helpers, page, server, expected, operations) {
@@ -29,12 +29,12 @@ module.exports = {
     await a.page.goto(`${server.url}/`);
     await helpers.waitForSynced(a.page);
     await waitValue(a.page, expected.total);
-    await a.page.waitForSelector('#journey canvas', { timeout: 20_000 });
-    await a.page.waitForFunction(() => !document.querySelector('#journey .journey-loading'), null, { timeout: 20_000 });
+    await a.page.waitForSelector('#journey canvas');
+    await helpers.waitFor(a.page, () => !document.querySelector('#journey .journey-loading'));
     assert.equal(await a.page.locator('#journey .track-rocket').count(), 0, 'ingen 2D-bane, når 3D virker');
     // "Flyv med" vises kun, når scenen kan tage én med på turen.
     const ride = a.page.locator('.journey__ride');
-    await a.page.locator('.journey__actions button', { hasText: 'Flyv med' }).waitFor({ state: 'visible', timeout: 10_000 });
+    await a.page.locator('.journey__actions button', { hasText: 'Flyv med' }).waitFor({ state: 'visible' });
     // På en bred skærm viser scenen selv hele vejen: intet rejsekort.
     assert.equal(await a.page.locator('.journey__map').isHidden(), true, 'rejsekortet kun på smalle skærme');
     // Under turen: "Flyver…", slået fra — men fokus bliver på knappen, også når turen er slut.
@@ -63,7 +63,7 @@ module.exports = {
     await b.page.goto(`${server.url}/`);
     await helpers.waitForSynced(b.page);
     await waitValue(b.page, expected.total);
-    await b.page.waitForSelector('#journey .track-rocket', { timeout: 15_000 });
+    await b.page.waitForSelector('#journey .track-rocket');
     assert.equal(await b.page.locator('#journey canvas').count(), 0);
     assert.equal(await b.page.locator('.journey__actions button', { hasText: 'Flyv med' }).isHidden(), true, '"Flyv med" kun i 3D');
     // Rejsekortet under scenen: hele turen fra start til præmien, pynt for skærmlæsere.

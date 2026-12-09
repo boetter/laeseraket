@@ -55,7 +55,7 @@ module.exports = {
 
     // Statistikken har talt bogen med igen.
     await page.click('.tab[data-view="stats"]');
-    await page.waitForFunction(() => document.querySelector('.stats-tile[data-key="pages"]')?.textContent.includes('9.885'));
+    await helpers.waitFor(page, () => document.querySelector('.stats-tile[data-key="pages"]')?.textContent.includes('9.885'));
     assertNoErrors();
   }
 };

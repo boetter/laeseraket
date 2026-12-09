@@ -9,7 +9,7 @@ const helpers = require('./helpers.cjs');
 const BROWSER = process.env.E2E_BROWSER || 'chromium';
 
 const BASE_PORT = Number(process.env.E2E_PORT || 4400);
-const SCENARIO_TIMEOUT = 90_000;
+const SCENARIO_TIMEOUT = 180_000;
 const SCENARIO_FILE = /^\d\d-.+\.e2e\.cjs$/;
 
 function withTimeout(promise, ms, label) {

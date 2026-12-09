@@ -33,7 +33,7 @@ module.exports = {
 
     // Enheden kender den gamle udgave: den får én gang at vide, hvad der er nyt — og at alt er fulgt med.
     const welcome = page.locator('dialog.sheet--welcome');
-    await welcome.waitFor({ timeout: 10_000 });
+    await welcome.waitFor();
     const carried = `${expected.bookCount + 1} bøger og ${(expected.total + book.pages).toLocaleString('da-DK')} sider`;
     assert.equal(await welcome.locator('.sheet__lead').textContent(), `Alle jeres bøger er fløjet med: ${carried}.`);
     await welcome.getByRole('button', { name: /Flyv videre/ }).click();

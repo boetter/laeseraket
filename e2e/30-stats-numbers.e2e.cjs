@@ -82,7 +82,7 @@ module.exports = {
     await helpers.apiPost(server, { operationId: '30000000-0000-4000-8000-0000000000a1', type: 'upsert', createdAt: stamp, book });
     await page.reload();
     await helpers.waitForSynced(page);
-    await page.waitForFunction(() => document.querySelector('.stats-tile[data-key="books"]')?.textContent.includes('29'));
+    await helpers.waitFor(page, () => document.querySelector('.stats-tile[data-key="books"]')?.textContent.includes('29'));
     const after = await expectNumbers(page, helpers, derive);
     assert.equal(after.bookCount, 29);
     assert.equal(after.total, 9673 + 900);

@@ -40,7 +40,7 @@ module.exports = {
     // Et dobbelttryk må ikke sende to gange.
     await sheet.getByRole('button', { name: 'Send siderne afsted 🚀' }).dblclick();
     await tools.closed(page);
-    await page.waitForFunction(() => location.hash === '#home');
+    await helpers.waitFor(page, () => location.hash === '#home');
 
     const total = expected.total + 160;
     assert.equal(total, 9833);

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 
 // Ingen konsolfejl er forventet på forsiden.
 const ALLOW = [];
-const waitValue = (page, value) => page.waitForFunction(v => document.querySelector('#hero-total')?.dataset.value === String(v), value, { timeout: 10_000 });
+const { waitForTotal: waitValue } = require('./helpers.cjs');
 
 module.exports = {
   name: 'S23 home-from-shelf',
@@ -48,7 +48,7 @@ module.exports = {
     await page.click('.add__submit');
 
     await waitValue(page, expected.total + 160);
-    await page.waitForFunction(id => !document.querySelector(`.shelf-chip[data-id="${id}"]`), item.id, { timeout: 10_000 });
+    await helpers.waitFor(page, id => !document.querySelector(`.shelf-chip[data-id="${id}"]`), item.id);
     const stored = JSON.parse(await helpers.readStorage(page, KEYS.state));
     const books = stored.books.filter(book => book.id === item.id);
     assert.equal(books.length, 1, 'én læst bog med hyldebogens id');
@@ -75,7 +75,7 @@ module.exports = {
     assert.equal(reopened.progress, item.progress, 'bogmærket står, hvor det stod');
     assert.ok(undone.books.find(book => book.id === item.id).deletedAt, 'den læste bog ligger i papirkurven');
     assert.equal(await page.locator('#book-log .entry', { hasText: 'Vildheks' }).count(), 0);
-    await page.waitForSelector(`.shelf-chip[data-id="${item.id}"]`, { timeout: 10_000 });
+    await page.waitForSelector(`.shelf-chip[data-id="${item.id}"]`);
     await helpers.waitUntil(() => helpers.serverOperations(server).some(op => op.type === 'shelf' && op.item.id === item.id && op.item.updatedAt === reopened.updatedAt), 'den genåbnede hyldebog nåede ikke serveren');
     await helpers.waitForSynced(page);
     assertNoErrors();

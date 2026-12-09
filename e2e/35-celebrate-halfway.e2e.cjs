@@ -42,7 +42,7 @@ module.exports = {
 
     await helpers.waitForText(page, '#notice', '🚀 Jacob har læst “Ringenes Herre” · +400 sider');
     const banner = page.locator('.party-banner[data-mark="50"]');
-    await banner.waitFor({ timeout: 10_000 });
+    await banner.waitFor();
     assert.match(await banner.textContent(), /HALVVEJS!/);
     assert.match(await banner.textContent(), /10\.000 sider — halvdelen af rejsen er fløjet\./);
     assert.equal(await page.locator('.party-layer [role="status"]').textContent(), 'HALVVEJS! 10.000 sider — halvdelen af rejsen er fløjet.');
@@ -58,8 +58,8 @@ module.exports = {
     assert.equal(local.books.filter(book => book.id === operation.book.id).length, 1);
     assert.ok(helpers.serverOperations(server).some(op => op.operationId === operation.operationId), 'serveren har bogen');
 
-    // Et tryk fjerner banneret.
-    await banner.click();
+    // Et tryk fjerner banneret. force: banneret bevæger sig og står kun kort, så der ventes ikke på ro.
+    await banner.click({ force: true });
     await banner.waitFor({ state: 'detached', timeout: 5_000 });
 
     // Genindlæs: intet fejres igen.

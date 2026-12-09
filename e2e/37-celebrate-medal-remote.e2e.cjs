@@ -18,7 +18,7 @@ module.exports = {
     const { demoOperations } = await helpers.importEsm('dev/demo.mjs');
     const server = cleanup(await helpers.startServer(port, { seed: true }));
     // Alfred har to bøger i familiens data; to mere, før enheden åbner, giver fire.
-    const earlier = [remoteBook({ title: 'Gummi-Tarzan', pages: 40, reader: 'alfred' }, '2026-12-01T10:00:00.000Z'), remoteBook({ title: 'Orla Frøsnapper', pages: 45, reader: 'alfred' }, '2026-12-02T10:00:00.000Z')];
+    const earlier = [remoteBook({ title: 'Gummi-Tarzan', pages: 40, reader: 'alfred' }, '2026-10-01T10:00:00.000Z'), remoteBook({ title: 'Orla Frøsnapper', pages: 45, reader: 'alfred' }, '2026-12-02T10:00:00.000Z')];
     await helpers.devPost(server, 'seed', [...demoOperations, ...earlier]);
 
     const { context, page, assertNoErrors } = await helpers.openPage(browser);
@@ -29,30 +29,35 @@ module.exports = {
     assert.equal(visibleBooks(start).filter(book => book.reader === 'alfred').length, expected.readers.alfred.books + 2);
     assert.equal(await page.locator('.party-toast').count(), 0);
 
-    // Den femte bog kommer fra en anden enhed — lille nok til, at Alfred ikke også stiger i rang.
-    const fifth = remoteBook({ title: 'Vitello køber en kæreste', pages: 50, reader: 'alfred' });
+    // Den femte bog kommer fra en anden enhed — lille nok til, at Alfred ikke også stiger i rang,
+    // og læst i en anden måned end de andre, så den ikke også giver medaljen "Bogorm".
+    const fifth = remoteBook({ title: 'Vitello køber en kæreste', pages: 50, reader: 'alfred', date: '2026-08-20' });
     await helpers.apiPost(server, fifth);
     await page.evaluate(() => dispatchEvent(new Event('online')));
 
     const toast = page.locator('.party-toast[data-kind="badge"]');
-    await toast.waitFor({ timeout: 10_000 });
-    const text = await toast.textContent();
-    assert.match(text, /Ny medalje til Alfred!/);
-    assert.match(text, /5 bøger/);
-    assert.ok(await toast.evaluate(node => node.classList.contains('reader-alfred')), 'toasten har Alfreds farve');
+    await toast.waitFor();
+    // Toasten går væk af sig selv efter fire sekunder: læs den og tryk på den med det samme.
+    const shown = await toast.evaluate(node => ({
+      text: node.textContent,
+      alfred: node.classList.contains('reader-alfred'),
+      others: document.querySelectorAll('.party-toast[data-kind="rank"], .party-banner').length
+    }));
+    // Et tryk fjerner medaljen igen. force: der ventes ikke på, at siden står helt stille først.
+    await toast.click({ force: true });
+    await toast.waitFor({ state: 'detached', timeout: 5_000 });
+    assert.match(shown.text, /Ny medalje til Alfred!/);
+    assert.match(shown.text, /5 bøger/);
+    assert.ok(shown.alfred, 'toasten har Alfreds farve');
+    assert.equal(shown.others, 0, 'ingen rang eller milepæl her');
     assert.equal(await page.locator('.party-layer [role="status"]').textContent(), 'Ny medalje til Alfred: 5 bøger');
     await helpers.waitForText(page, '#notice', 'Alfred har læst “Vitello køber en kæreste” · +50 sider');
-    assert.equal(await page.locator('.party-toast[data-kind="rank"], .party-banner').count(), 0, 'ingen rang eller milepæl her');
 
     // Data hele vejen ned.
     const local = JSON.parse(await helpers.readStorage(page, helpers.KEYS.state));
     assert.equal(visibleBooks(local).filter(book => book.reader === 'alfred').length, expected.readers.alfred.books + 3);
     assert.ok(local.books.some(book => book.id === fifth.book.id), 'bogen er gemt lokalt');
     assert.ok(helpers.serverOperations(server).some(op => op.operationId === fifth.operationId), 'serveren har bogen');
-
-    // Et tryk fjerner medaljen igen.
-    await toast.click();
-    await toast.waitFor({ state: 'detached', timeout: 5_000 });
     assertNoErrors();
 
     await spotlights(browser, server, helpers, cleanup);
@@ -81,12 +86,19 @@ async function spotlights(browser, server, helpers, cleanup) {
   });
   const spot = page.locator('.party-spotlight[data-kind="badge"]');
   await spot.waitFor({ timeout: 3_000 });
-  assert.match(await spot.textContent(), /Ny medalje til Marie!/);
-  assert.equal(await page.locator('.party-layer [role="status"]').textContent(), 'Ny medalje til Marie: 5 bøger');
-  assert.equal(await page.evaluate(() => document.activeElement?.closest('#bench') !== null), true, 'fokus bliver på siden');
-  assert.equal(await page.locator('.party-layer').evaluate(node => getComputedStyle(node).pointerEvents), 'none', 'tryk uden for rampelyset går igennem');
-  // Et tryk springer videre til næste medalje, som også får rampelyset.
-  await spot.click();
+  // Rampelyset står kun i knap tre sekunder: læs det hele i ét hug, og tryk så.
+  const shown = await spot.evaluate(node => ({
+    text: node.textContent,
+    status: document.querySelector('.party-layer [role="status"]').textContent,
+    focusOnPage: document.activeElement?.closest('#bench') !== null,
+    layerPointer: getComputedStyle(document.querySelector('.party-layer')).pointerEvents
+  }));
+  // Et tryk springer videre til næste medalje, som også får rampelyset (force: rampelyset bevæger sig).
+  await spot.click({ force: true });
+  assert.match(shown.text, /Ny medalje til Marie!/);
+  assert.equal(shown.status, 'Ny medalje til Marie: 5 bøger');
+  assert.equal(shown.focusOnPage, true, 'fokus bliver på siden');
+  assert.equal(shown.layerPointer, 'none', 'tryk uden for rampelyset går igennem');
   await page.locator('.party-spotlight', { hasText: 'Ny medalje til Jacob!' }).waitFor({ timeout: 3_000 });
   // Esc springer også videre; nummer tre og fire er toasts.
   await page.keyboard.press('Escape');

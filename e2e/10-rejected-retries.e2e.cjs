@@ -25,7 +25,7 @@ async function ageRejected(page, helpers) {
 }
 
 async function chipHidden(page) {
-  await page.waitForSelector('#sync-problem[hidden]', { state: 'attached', timeout: 10_000 });
+  await page.waitForSelector('#sync-problem[hidden]', { state: 'attached' });
 }
 
 async function singleRejection({ browser, port, helpers, cleanup, expected }) {
@@ -72,13 +72,13 @@ async function rollback({ browser, port, helpers, cleanup }) {
   await sheet.locator('[name="title"]').fill(title);
   await sheet.locator('[name="pages"]').fill('240');
   await sheet.getByRole('button', { name: 'Sæt på hylden' }).click();
-  await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 });
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
   await page.locator('.reading', { hasText: title }).waitFor();
 
   // En ny figur.
   await page.getByRole('button', { name: 'Skift figur' }).click();
   await page.locator('dialog[open]').getByRole('button', { name: 'Vælg figuren 🐙' }).click();
-  await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 });
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
 
   await helpers.waitUntil(async () => (await rejectedList(page, helpers)).length === 2, 'den gamle server skal afvise både hyldebogen og figuren');
   await helpers.waitForSynced(page);
@@ -121,7 +121,7 @@ async function rollbackWithOldApp({ browser, port, helpers, cleanup }) {
   await sheet.locator('[name="title"]').fill(title);
   await sheet.locator('[name="pages"]').fill('220');
   await sheet.getByRole('button', { name: 'Sæt på hylden' }).click();
-  await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 });
+  await page.waitForSelector('dialog[open]', { state: 'detached' });
   await helpers.waitUntil(async () => (await rejectedList(page, helpers)).length === 1, 'den gamle server skal afvise hyldebogen');
   const blobs = oldServer.blobs;
   await oldServer.close();

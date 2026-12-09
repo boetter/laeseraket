@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 // Ingen konsolfejl er forventet på forsiden.
 const ALLOW = [];
 const total = page => page.getAttribute('#hero-total', 'data-value').then(Number);
-const waitValue = (page, value) => page.waitForFunction(v => document.querySelector('#hero-total')?.dataset.value === String(v), value, { timeout: 10_000 });
+const { waitForTotal: waitValue } = require('./helpers.cjs');
 
 module.exports = {
   name: 'S20 home-add-book',

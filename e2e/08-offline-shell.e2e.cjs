@@ -33,14 +33,14 @@ module.exports = {
     await page.reload();
     await helpers.waitForTotal(page, expected.total);
     await helpers.waitForText(page, '#sync', 'Offline');
-    await page.waitForSelector('#journey canvas', { timeout: 20_000 });
+    await page.waitForSelector('#journey canvas');
 
     for (const view of VIEWS) {
       await page.click(`.tab[data-view="${view}"]`);
-      await page.waitForFunction(id => {
+      await helpers.waitFor(page, id => {
         const root = document.getElementById(id);
         return root && !root.hidden && root.children.length > 0;
-      }, view, { timeout: 10_000 });
+      }, view);
       assert.equal(await page.locator(`#${view} .empty-state`, { hasText: 'kunne ikke vises' }).count(), 0, `${view} skal kunne vises uden net`);
     }
 

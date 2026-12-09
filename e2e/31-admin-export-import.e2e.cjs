@@ -70,7 +70,7 @@ module.exports = {
     const serverIds = new Set(helpers.serverOperations(target).filter(op => op.book).map(op => op.book.id));
     for (const book of exported.books) assert.ok(serverIds.has(book.id), `serveren mangler ${book.title}`);
     await b.page.click('.tab[data-view="stats"]');
-    await b.page.waitForFunction(() => document.querySelector('.stats-tile[data-key="pages"]')?.textContent.includes('9.673'));
+    await helpers.waitFor(b.page, () => document.querySelector('.stats-tile[data-key="pages"]')?.textContent.includes('9.673'));
     await b.page.click('.tab[data-view="admin"]');
 
     /* ---------- 3. samme fil igen: intet nyt ---------- */

@@ -13,6 +13,14 @@ const KEYS = {
 const STORE_NAME = 'familie-laeseraket-v2';
 const fmt = number => Math.round(number).toLocaleString('da-DK');
 
+// Så længe venter et scenarie på, at noget sker. Det er en øvre grænse og ikke en pause: et scenarie,
+// der består, bliver ikke langsommere af den. Uden grafikkort (som på CI) bruger især WebKit mange
+// sekunder på 3D-scenens første billeder, og imens svarer siden trægt.
+const PATIENCE = 30_000;
+// Der spørges med faste mellemrum og ikke i takt med sidens billeder: mens scenen oversætter sine
+// shaders, kan der gå mange sekunder mellem to billeder, selv om tallene for længst står i siden.
+const POLLING = 100;
+
 const importEsm = relative => import(pathToFileURL(path.join(ROOT, relative)).href);
 
 async function startServer(port, options = {}) {
@@ -86,13 +94,12 @@ async function primeStorage(page, url, entries) {
 
 const readStorage = (page, key) => page.evaluate(name => localStorage.getItem(name), key);
 
-async function waitForText(page, selector, expected, timeout = 10_000) {
+// Venter på, at en betingelse i siden bliver sand: waitFor(page, () => location.hash === '#home').
+const waitFor = (page, check, arg, timeout = PATIENCE) => page.waitForFunction(check, arg, { timeout, polling: POLLING });
+
+async function waitForText(page, selector, expected, timeout = PATIENCE) {
   try {
-    await page.waitForFunction(
-      ([sel, text]) => document.querySelector(sel)?.textContent.includes(text),
-      [selector, expected],
-      { timeout }
-    );
+    await waitFor(page, ([sel, text]) => document.querySelector(sel)?.textContent.includes(text), [selector, expected], timeout);
   } catch {
     const actual = await page.evaluate(sel => document.querySelector(sel)?.textContent ?? '(findes ikke)', selector);
     throw new Error(`${selector} viste aldrig "${expected}" — den viser "${actual}"`);
@@ -100,24 +107,25 @@ async function waitForText(page, selector, expected, timeout = 10_000) {
 }
 
 // Forsidens store tæller. Tallet står i data-value, så snart ændringen er gemt — også mens cifrene ruller.
-const waitForTotal = (page, pages, timeout = 10_000) => page.waitForFunction(
+const waitForTotal = (page, pages, timeout = PATIENCE) => waitFor(
+  page,
   value => document.querySelector('#hero-total')?.dataset.value === value,
   String(pages),
-  { timeout }
+  timeout
 ).catch(async () => {
   const shown = await page.getAttribute('#hero-total', 'data-value').catch(() => '(findes ikke)');
   throw new Error(`tælleren nåede aldrig ${fmt(pages)} — den viser ${shown}`);
 });
 
-async function waitForSynced(page, timeout = 10_000) {
+async function waitForSynced(page, timeout = PATIENCE) {
   try {
-    await page.waitForFunction(() => document.querySelector('#sync')?.classList.contains('ok'), null, { timeout });
+    await waitFor(page, () => document.querySelector('#sync')?.classList.contains('ok'), null, timeout);
   } catch {
     throw new Error(`appen blev aldrig synkroniseret — statuslinjen siger "${await page.textContent('#sync')}"`);
   }
 }
 
-async function waitUntil(check, message, timeout = 10_000) {
+async function waitUntil(check, message, timeout = PATIENCE) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     if (await check()) return;
@@ -146,10 +154,10 @@ async function personCards(page) {
 // Den frosne gamle klient (fixtures/v2-app) har sin egen brugerflade. Den bruges i de scenarier,
 // der viser, at gamle enheder stadig virker, og at en opgradering ikke mister noget.
 const legacy = {
-  waitForTotal: (page, pages) => page.waitForFunction(
+  waitForTotal: (page, pages) => waitFor(
+    page,
     text => document.querySelector('#hero-total')?.textContent === text,
-    fmt(pages),
-    { timeout: 10_000 }
+    fmt(pages)
   ).catch(async () => {
     throw new Error(`den gamle tæller nåede aldrig ${fmt(pages)} — den viser ${await page.textContent('#hero-total')}`);
   }),
@@ -178,6 +186,7 @@ module.exports = {
   readStorage,
   serverOperations,
   startServer,
+  waitFor,
   waitForSynced,
   waitForText,
   waitForTotal,

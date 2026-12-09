@@ -1,6 +1,7 @@
 // S28: Boghylden på en telefon (390 × 844): ingen vandret scroll hos nogen af de fire læsere,
 // heller ikke med meget lange titler, og hvert ark kan være på skærmen.
 const assert = require('node:assert/strict');
+const { waitFor } = require('./helpers.cjs');
 const { tools } = require('./25-shelf-add-and-progress.e2e.cjs');
 
 const VIEWPORT = { width: 390, height: 844 };
@@ -12,7 +13,7 @@ const noScroll = page => page.evaluate(() => document.documentElement.scrollWidt
 // Arket skal ligge helt inden for skærmen (det må gerne scrolle inden i sig selv).
 async function sheetFits(page, label) {
   // Arket glider op nedefra: mål først, når det står stille (hvor længe det tager, afhænger af browseren).
-  await page.waitForFunction(() => document.querySelector('dialog[open]').getAnimations().every(animation => animation.playState === 'finished'));
+  await waitFor(page, () => document.querySelector('dialog[open]').getAnimations().every(animation => animation.playState === 'finished'));
   const box = await page.evaluate(() => {
     const rect = document.querySelector('dialog[open]').getBoundingClientRect();
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: innerWidth, height: innerHeight };
@@ -38,7 +39,7 @@ module.exports = {
 
     for (const reader of ['marie', 'jacob', 'alfred', 'hugo']) {
       await page.evaluate(id => { location.hash = `#shelf/${id}`; }, reader);
-      await page.waitForFunction(id => document.querySelector('#shelf').classList.contains(`reader-${id}`), reader);
+      await waitFor(page, id => document.querySelector('#shelf').classList.contains(`reader-${id}`), reader);
       await page.waitForTimeout(150);
       assert.ok(await noScroll(page), `${reader}: vandret scroll`);
     }

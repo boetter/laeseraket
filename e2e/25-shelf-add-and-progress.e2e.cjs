@@ -27,7 +27,7 @@ const tools = {
   total: state => state.books.filter(book => !book.deletedAt).reduce((sum, book) => sum + book.pages, 0),
   sheet: page => page.locator('dialog[open]'),
   async closed(page) {
-    await page.waitForSelector('dialog[open]', { state: 'detached', timeout: 5000 });
+    await page.waitForSelector('dialog[open]', { state: 'detached' });
   },
   // Venter på, at serveren har en operation, der opfylder check.
   async onServer(helpers, server, check, message) {

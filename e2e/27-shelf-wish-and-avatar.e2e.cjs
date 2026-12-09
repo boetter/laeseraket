@@ -61,7 +61,7 @@ module.exports = {
 
     /* ---------- ny figur til Alfred ---------- */
     await page.locator('.shelf-head [data-reader="alfred"]').click();
-    await page.waitForFunction(() => location.hash === '#shelf/alfred');
+    await helpers.waitFor(page, () => location.hash === '#shelf/alfred');
     await helpers.waitForText(page, '.profile__name', 'Alfred');
     assert.equal(await page.textContent('.profile__avatar .avatar'), 'A', 'uden figur ses forbogstavet');
     await page.getByRole('button', { name: 'Skift figur' }).click();

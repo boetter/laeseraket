@@ -37,12 +37,12 @@ module.exports = {
     await before.close();
     const after = cleanup(await helpers.startServer(port, { blobs: before.blobs }));
     await page.reload();
-    await page.waitForSelector('.tab[data-view="shelf"]', { timeout: 15_000 });
+    await page.waitForSelector('.tab[data-view="shelf"]');
     await helpers.waitForTotal(page, expected.total + 96);
     await helpers.waitForSynced(page);
     // Familien bliver budt velkommen til den nye udgave og kan gå direkte til boghylderne.
     const welcome = page.locator('dialog.sheet--welcome');
-    await welcome.waitFor({ timeout: 10_000 });
+    await welcome.waitFor();
     assert.match(await welcome.locator('.sheet__lead').textContent(), new RegExp(`${expected.bookCount + 1} bøger`));
     await welcome.getByRole('button', { name: /Se boghylderne/ }).click();
     await page.waitForSelector('#shelf:not([hidden])');
@@ -74,7 +74,7 @@ module.exports = {
     // 5) Og den nye udgave virker uden net.
     await after.close();
     await page.reload();
-    await page.waitForSelector('.tab[data-view="shelf"]', { timeout: 15_000 });
+    await page.waitForSelector('.tab[data-view="shelf"]');
     await helpers.waitForTotal(page, expected.total + 96);
     await helpers.waitForText(page, '#sync', 'Offline');
     assertNoErrors();

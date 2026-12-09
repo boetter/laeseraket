@@ -2,6 +2,7 @@
 // den skal stå på hylden igen med bogmærket, hvor det stod, siderne tælles ikke længere med,
 // og bogen kan læses færdig én gang til — stadig som præcis én bog med hyldebogens id.
 const assert = require('node:assert/strict');
+const { waitFor } = require('./helpers.cjs');
 const { tools } = require('./25-shelf-add-and-progress.e2e.cjs');
 
 const TITLE = 'Vildheks: Ildprøven';
@@ -12,7 +13,7 @@ async function finish(page) {
   await card.getByRole('button', { name: 'Færdig! 🚀' }).click();
   await tools.sheet(page).getByRole('button', { name: 'Send siderne afsted 🚀' }).click();
   await tools.closed(page);
-  await page.waitForFunction(() => location.hash === '#home');
+  await waitFor(page, () => location.hash === '#home');
 }
 
 module.exports = {
