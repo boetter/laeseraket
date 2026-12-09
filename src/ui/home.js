@@ -172,11 +172,12 @@ export function mountHome(root, ctx) {
     if (plan.burst) later(() => ctx.fx.burst(plan.burst), BURST_DELAY);
   }
 
-  // Første visning: tælleren ruller op fra 0, og raketten flyver ud fra start.
-  startJourney({ entrance: true });
+  // Første visning: tælleren ruller op fra 0, og raketten flyver ud fra start. Tal og kort kommer
+  // først; rejsen starter sin 3D-scene, når siden har fået sit første billede.
   paint({ added: [] });
   if (motion()) requestAnimationFrame(() => big.set(total));
   else big.set(total, { animate: false });
+  startJourney({ entrance: true });
 
   return {
     update(nextState, change = {}) {

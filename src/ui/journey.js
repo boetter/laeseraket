@@ -45,6 +45,19 @@ function normalizeMarks(marks) {
     }));
 }
 
+// Kalder task, når siden er tegnet næste gang. Returnerer en funktion, der fortryder.
+function afterNextPaint(task) {
+  let timer = 0;
+  // Billedet tegnes lige efter rAF-kaldene, så en timer herfra kører, når det er tegnet.
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(task, 0);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
 // En billig forhåndstjek, så three.js slet ikke hentes på enheder uden WebGL2.
 function hasWebGL2() {
   try {
@@ -538,10 +551,16 @@ export function createJourney(container, options = {}) {
     }
   }
 
+  let cancelStart = () => {};
   if (settings.mode === '2d') {
     showTrack();
   } else {
-    startScene().catch(() => fallback('3D-scenen kunne ikke starte'));
+    // Scenen bygges først, når siden har fået sit første billede. At hente og bygge den kan optage
+    // en langsom enhed i flere sekunder, og imens skal tallene og kortene allerede stå på skærmen.
+    // En fane i baggrunden tegner ikke; dér starter scenen, når fanen bliver vist.
+    cancelStart = afterNextPaint(() => {
+      startScene().catch(() => fallback('3D-scenen kunne ikke starte'));
+    });
   }
 
   // Hvem der skal have et kald lige nu: scenen, banen eller ingen (under indlæsning).
@@ -604,6 +623,7 @@ export function createJourney(container, options = {}) {
         return;
       }
       destroyed = true;
+      cancelStart();
       teardownScene();
       track?.destroy();
       track = null;
