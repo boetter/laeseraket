@@ -4,15 +4,25 @@
 //   const journey = createJourney(container, { share, marks, mode: 'auto', mapContainer });
 //   await journey.ready;          // '3d' | '2d', når der er et rigtigt billede på skærmen
 //
+// onRideChange(canRide) fortæller værten, når "Flyv med" kan eller ikke længere kan lade sig gøre:
+// når scenen er klar, og når den falder tilbage til 2D (fx efter et tabt grafikkort).
+//
 // Containerens størrelse kommer fra sidens CSS; rejsen ændrer den aldrig. mapContainer (valgfri)
 // er et tomt element under scenen, som rejsen fylder med rejsekortet, når containeren er smal.
 
+// Hvor længe scenen må bruge på at blive bygget, til første billede er tegnet. Det er den del, der
+// kan hænge (et grafikkort, der aldrig svarer); bagefter vises 2D-banen.
 const READY_TIMEOUT_MS = 8000;
+// At hente 3D-modulerne har sin egen, rummelige frist: en langsom forbindelse er ikke et dårligt grafikkort.
+const LOAD_TIMEOUT_MS = 45000;
 const CONTEXT_LOSS_TIMEOUT_MS = 4000;
 const FADE_MS = 400;
 const TRACK_FLIGHT_MS = 1200;
 const SAY_MS = 1800;
 const BOOST_MS = 1200;
+// Hvor raketten på 2D-banen fylder vandret, målt fra dens plads på banen (css: .track-rocket har
+// margin-left -14px, og skrog og næse går fra x 12 til 97 i tegningen), med lidt luft på hver side.
+const ROCKET_REACH = { behind: 8, ahead: 89 };
 // Bredere end dette kan scenen selv vise hele vejen, og rejsekortet er overflødigt.
 const MAP_MAX_WIDTH = 640;
 
@@ -95,6 +105,18 @@ function replayClass(node, className) {
 
 // --- 2D: banen ---------------------------------------------------------------
 
+// Hvilke mærkers tekst raketten ville stå oven på, når den står ved share. left og span er banens
+// start og længde i px; marks: [{ share, width }] med tekstens bredde. Dem flytter banen ned under
+// raketten, så "10.000 / 50 %" kan læses, også når familien er lige ved at nå det.
+export function marksUnderRocket({ share, left, span, marks }) {
+  const rocket = left + span * clamp01(share);
+  return marks.map((mark) => {
+    const center = left + span * clamp01(mark.share);
+    const half = Math.max(0, mark.width) / 2;
+    return center + half > rocket - ROCKET_REACH.behind && center - half < rocket + ROCKET_REACH.ahead;
+  });
+}
+
 function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap }) {
   const timers = new Set();
   const later = (action, delay) => {
@@ -136,8 +158,9 @@ function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap 
       markNodes = next.map(() => {
         const label = document.createTextNode('');
         const sub = element('small');
-        const node = element('div', 'track-mark', [element('i'), label, sub]);
-        return { node, label, sub };
+        const text = element('span', 'track-mark__text', [label, sub]);
+        const node = element('div', 'track-mark', [element('i'), text]);
+        return { node, label, sub, text };
       });
       markLayer.replaceChildren(...markNodes.map((entry) => entry.node));
     }
@@ -149,6 +172,23 @@ function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap 
       entry.node.classList.toggle('is-done', mark.reached);
     });
     currentMarks = next;
+    placeMarkText();
+  }
+
+  // Står raketten oven på et mærkes tekst, flyttes teksten ned under raketten (se marksUnderRocket).
+  // Banen er målt i sine egne px; dens skalering på smalle skærme rører ikke regnestykket.
+  function placeMarkText() {
+    if (!markNodes.length || !dash.offsetWidth) {
+      return;
+    }
+    const share = Number(track.style.getPropertyValue('--track-share') || 0);
+    const under = marksUnderRocket({
+      share,
+      left: dash.offsetLeft,
+      span: dash.offsetWidth,
+      marks: currentMarks.map((mark, index) => ({ share: mark.share, width: markNodes[index].text.offsetWidth }))
+    });
+    markNodes.forEach((entry, index) => entry.node.classList.toggle('track-mark--aside', under[index]));
   }
 
   function settleFlight() {
@@ -168,6 +208,7 @@ function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap 
     const moving = animate && motion && Number.isFinite(previous) && Math.abs(previous - target) > 1e-6;
     track.classList.toggle('track--instant', !moving);
     track.style.setProperty('--track-share', String(target));
+    placeMarkText();
     if (!moving) {
       return Promise.resolve();
     }
@@ -190,9 +231,8 @@ function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap 
     rocket.querySelector('.track-flyer')?.remove();
     const flyer = element('span', 'track-flyer', [String(text ?? '')]);
     rocket.prepend(flyer);
-    if (motion) {
-      later(() => flyer.remove(), SAY_MS);
-    }
+    // Uden bevægelse falmer teksten ikke ud, men den skal stadig væk igen efter samme tid.
+    later(() => flyer.remove(), SAY_MS);
   }
 
   function celebrate(kind, markShare) {
@@ -224,12 +264,17 @@ function createTrack({ share, marks, startLabel, goalLabel, motion, onRocketTap 
     frame.classList.toggle('track-frame--paused', Boolean(paused));
   }
 
+  // Banens længde følger containeren; teksten under raketten måles om, når den ændrer sig.
+  const resizeObserver = new ResizeObserver(() => placeMarkText());
+  resizeObserver.observe(frame);
+
   function destroy() {
     settleFlight();
     for (const timer of timers) {
       clearTimeout(timer);
     }
     timers.clear();
+    resizeObserver.disconnect();
     rocket.removeEventListener('click', onClick);
     frame.remove();
   }
@@ -324,6 +369,7 @@ export function createJourney(container, options = {}) {
     reducedMotion: false,
     still: false,
     onRocketTap: () => {},
+    onRideChange: () => {},
     mapContainer: null,
     ...options
   };
@@ -350,6 +396,8 @@ export function createJourney(container, options = {}) {
   let track = null;
   let readyTimer = 0;
   let readyTimeoutDue = false;
+  // Den frist, der gælder lige nu: først for at hente modulerne, så for at bygge scenen.
+  let readyLimit = { ms: LOAD_TIMEOUT_MS, reason: `3D-scenen blev ikke hentet inden for ${LOAD_TIMEOUT_MS / 1000} sekunder` };
   let contextTimer = 0;
   let fadeTimer = 0;
   let hasSize = false;
@@ -364,7 +412,8 @@ export function createJourney(container, options = {}) {
     hostClasses.push('journey-host--static');
   }
   container.classList.add(...hostClasses);
-  const placeholder = element('div', 'journey-loading');
+  // Mens scenen gør klar, siger pladsholderen det med få ord (skærmlæsere hører rejsen bagefter).
+  const placeholder = element('div', 'journey-loading', [element('span', 'journey-loading__text', ['Raketten gør klar …'])]);
   placeholder.setAttribute('aria-hidden', 'true');
   container.append(placeholder);
 
@@ -382,7 +431,8 @@ export function createJourney(container, options = {}) {
   });
   sizeObserver.observe(container);
 
-  function armReadyTimer() {
+  function armReadyTimer(limit = readyLimit) {
+    readyLimit = limit;
     clearTimeout(readyTimer);
     readyTimer = setTimeout(() => {
       if (current !== 'loading') {
@@ -392,17 +442,30 @@ export function createJourney(container, options = {}) {
         readyTimeoutDue = true;
         return;
       }
-      fallback('scenen blev ikke klar inden for 8 sekunder');
-    }, READY_TIMEOUT_MS);
+      fallback(limit.reason);
+    }, limit.ms);
   }
 
   function removePlaceholder() {
     placeholder.remove();
   }
 
+  // En flyvetur kræver 3D og bevægelse: uden bevægelse står scenen stille, og turen kan ikke ses.
+  const rideable = () => !destroyed && current === '3d' && motion;
+  let rideShown = false;
+
+  function announceRide() {
+    const now = rideable();
+    if (now !== rideShown) {
+      rideShown = now;
+      settings.onRideChange(now);
+    }
+  }
+
   function settle(mode) {
     current = mode;
     resolveReady(mode);
+    announceRide();
   }
 
   function showTrack() {
@@ -507,6 +570,8 @@ export function createJourney(container, options = {}) {
       fallback('WebGL2 er ikke tilgængelig');
       return;
     }
+    // Modulerne er hentet; nu tæller kun tiden til scenens første billede.
+    armReadyTimer({ ms: READY_TIMEOUT_MS, reason: `scenen blev ikke klar inden for ${READY_TIMEOUT_MS / 1000} sekunder` });
     layer = element('div', 'journey-layer');
     sceneNode = element('div', 'journey-scene');
     layer.append(sceneNode);
@@ -580,7 +645,7 @@ export function createJourney(container, options = {}) {
   return {
     ready,
     mode: () => current,
-    canRide: () => !destroyed && current === '3d',
+    canRide: rideable,
     setShare(share, { animate = true } = {}) {
       if (destroyed) {
         return Promise.resolve();
@@ -609,7 +674,13 @@ export function createJourney(container, options = {}) {
       target()?.celebrate(kind, markShare);
     },
     ride() {
-      return !destroyed && current === '3d' ? scene.ride() : Promise.resolve();
+      return rideable() ? scene.ride() : Promise.resolve();
+    },
+    // Afslutter en igangværende tur: kameraet glider roligt hjem, og ride() svarer bagefter.
+    stopRide() {
+      if (rideable()) {
+        scene.stopRide();
+      }
     },
     setPaused(value) {
       if (destroyed) {

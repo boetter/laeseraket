@@ -79,6 +79,30 @@
   color: #93A0C9;
 }
 
+/* Raketten som knap for tastaturet: usynlig og uden for fingrenes vej, indtil den får fokus.
+   Så står en guldring om raketten (JS flytter og skalerer den). */
+.scene-rocket-button {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.scene-rocket-button:focus-visible {
+  opacity: 1;
+  outline: 3px solid #FFC94D;
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
 /* Flyveturen hilser et stoppested: labelen hopper op og lyser kort i guld.
    Den egenskab, der animeres, er scale, så JS' placering (transform) ikke røres. */
 .scene-label.is-pulse {

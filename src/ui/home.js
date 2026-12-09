@@ -16,7 +16,7 @@ import { CHEERS, journeyMarks, launchPlan, remainingPages, shareOf } from './hom
 
 const BURST_DELAY = 900;
 const RIDE_LABEL = 'Flyv med 🚀';
-const RIDING_LABEL = 'Flyver… 🚀';
+const STOP_LABEL = 'Stop turen';
 
 export function mountHome(root, ctx) {
   const motion = () => !ctx.reducedMotion() && !ctx.still;
@@ -64,7 +64,8 @@ export function mountHome(root, ctx) {
   // entrance: første gang flyver raketten fra start til sin plads; ellers står den, hvor den skal.
   function startJourney({ entrance }) {
     const fly = entrance && motion();
-    const created = createJourney(stage, {
+    let created = null;
+    created = createJourney(stage, {
       share: fly ? 0 : shareOf(total),
       marks: journeyMarks(total),
       startLabel: 'Start',
@@ -73,7 +74,11 @@ export function mountHome(root, ctx) {
       reducedMotion: ctx.reducedMotion(),
       still: ctx.still,
       mapContainer: map,
-      onRocketTap
+      onRocketTap,
+      // "Flyv med" vises kun, når en tur kan lade sig gøre — og forsvinder, hvis 3D må give op.
+      onRideChange: (canRide) => {
+        if (created && journey === created) showRide(canRide);
+      }
     });
     journey = created;
     created.setPaused(paused);
@@ -81,7 +86,6 @@ export function mountHome(root, ctx) {
       if (journey !== created) return;
       // Kom der flere sider imens, flyver den bare videre til det nyeste tal.
       if (fly) created.setShare(shareOf(total), { animate: true });
-      showRide(created.canRide());
     });
   }
 
@@ -91,21 +95,31 @@ export function mountHome(root, ctx) {
     actions.classList.toggle('journey__actions--solo', !visible);
   }
 
-  // Under turen er knappen slået fra med aria-disabled i stedet for disabled: så bliver fokus
-  // siddende på den, og tastaturet står samme sted, når turen er forbi. Turen står stille, mens
-  // forsiden er skjult, og fortsætter, når man kommer tilbage.
+  // Under turen hedder knappen "Stop turen" og stopper den; Esc gør det samme. Det er den samme
+  // knap hele vejen, så fokus bliver siddende, og tastaturet står samme sted, når turen er forbi.
+  // Turen står stille, mens forsiden er skjult, og fortsætter, når man kommer tilbage.
   async function rideAlong() {
-    if (riding || !journey?.canRide()) return;
+    if (riding) {
+      journey?.stopRide();
+      return;
+    }
+    if (!journey?.canRide()) return;
     riding = true;
-    ride.setAttribute('aria-disabled', 'true');
-    ride.textContent = RIDING_LABEL;
+    ride.textContent = STOP_LABEL;
+    document.addEventListener('keydown', onRideKey);
     try {
       await journey.ride();
     } finally {
       riding = false;
-      ride.removeAttribute('aria-disabled');
+      document.removeEventListener('keydown', onRideKey);
       ride.textContent = RIDE_LABEL;
     }
+  }
+
+  // Esc stopper turen — men står der et ark åbent, er det arket, Esc skal lukke.
+  function onRideKey(event) {
+    if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    journey?.stopRide();
   }
 
   const unsubscribe = ctx.prefs.subscribe(key => {
@@ -200,6 +214,7 @@ export function mountHome(root, ctx) {
     // Til en eventuel oprydning (bruges ikke af skallen i dag).
     destroy() {
       unsubscribe();
+      document.removeEventListener('keydown', onRideKey);
       for (const timer of timers) clearTimeout(timer);
       journey?.destroy();
     }

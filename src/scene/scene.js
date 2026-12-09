@@ -69,6 +69,34 @@ export function isSupported() {
   return supportCache;
 }
 
+// Billedløkken: højst ét billede venter ad gangen. Alt, der beder om et billede inde fra et
+// billede (billedtekster under turen, fejringer, gnister), får det samme ventende billede — ellers
+// starter hver bøn en løkke mere, som kører videre for evigt og gør hver tur langsommere.
+//   schedule/unschedule: requestAnimationFrame og cancelAnimationFrame
+//   draw(now): tegner ét billede;  keepGoing(): skal der komme et billede mere bagefter?
+export function createFrameLoop({ schedule, unschedule, draw, keepGoing }) {
+  let handle = 0;
+  function tick(now) {
+    handle = 0;
+    draw(now);
+    if (keepGoing()) {
+      request();
+    }
+  }
+  function request() {
+    if (!handle) {
+      handle = schedule(tick);
+    }
+  }
+  function cancel() {
+    if (handle) {
+      unschedule(handle);
+      handle = 0;
+    }
+  }
+  return { request, cancel, pending: () => handle !== 0 };
+}
+
 const clamp01 = (value) => Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
 // Ved start står raketten med halen ved Start i stedet for midt i planeten. Forskydningen
 // fortoner sig over den første del af rejsen, så hver eneste bog stadig flytter raketten.
@@ -168,7 +196,13 @@ export async function createScene(container, options = {}) {
   const canvas = renderer.domElement;
   canvas.className = 'scene-canvas';
   canvas.setAttribute('aria-hidden', 'true');
-  stage.append(canvas, labelLayer);
+  // Raketten som en rigtig knap, så tastatur og kontakt-styring også kan give den fart (som på
+  // 2D-banen). Den er usynlig, til den får fokus, og fingre og mus rammer stadig lærredet.
+  const rocketButton = document.createElement('button');
+  rocketButton.type = 'button';
+  rocketButton.className = 'scene-rocket-button';
+  rocketButton.setAttribute('aria-label', 'Giv raketten fart');
+  stage.append(canvas, labelLayer, rocketButton);
   container.append(stage);
 
   const shared = {
@@ -326,7 +360,12 @@ export async function createScene(container, options = {}) {
   const ready = new Promise((resolve) => {
     resolveReady = resolve;
   });
-  let frameHandle = 0;
+  const loop = createFrameLoop({
+    schedule: (callback) => requestAnimationFrame(callback),
+    unschedule: (handle) => cancelAnimationFrame(handle),
+    draw: (now) => frame(now),
+    keepGoing: () => loopActive()
+  });
   let clearTimer = 0;
   const direction = viewDirection(ELEVATION, 0);
 
@@ -945,6 +984,19 @@ export async function createScene(container, options = {}) {
       placeLabel(stop.label, stop.planet);
     }
     placeCaption();
+    placeRocketButton();
+  }
+
+  // Fokusringen følger raketten; uden fokus er der intet at se, og intet at måle.
+  function placeRocketButton() {
+    if (document.activeElement !== rocketButton) {
+      return;
+    }
+    measureRocket();
+    const size = rocketBox.radius * 2;
+    rocketButton.style.width = `${size.toFixed(1)}px`;
+    rocketButton.style.height = `${size.toFixed(1)}px`;
+    rocketButton.style.translate = `${(rocketBox.x - rocketBox.radius).toFixed(1)}px ${(rocketBox.y - rocketBox.radius).toFixed(1)}px`;
   }
 
   // Pulsen spilles forfra hver gang: klassen fjernes, layoutet beregnes, og klassen sættes igen.
@@ -1070,8 +1122,8 @@ export async function createScene(container, options = {}) {
   }
 
   function requestFrame() {
-    if (!frameHandle && canRender()) {
-      frameHandle = requestAnimationFrame(frame);
+    if (canRender()) {
+      loop.request();
     }
   }
 
@@ -1197,8 +1249,8 @@ export async function createScene(container, options = {}) {
     removeCaption();
   }
 
+  // Ét billede. Løkken (createFrameLoop) sørger for det næste, så længe loopActive() gælder.
   function frame(now) {
-    frameHandle = 0;
     if (!canRender()) {
       return;
     }
@@ -1215,7 +1267,6 @@ export async function createScene(container, options = {}) {
         state.frames = 0;
         state.fpsWindowStart = now;
       }
-      frameHandle = requestAnimationFrame(frame);
     } else {
       state.lastFrameTime = 0;
       state.fps = 0;
@@ -1389,18 +1440,27 @@ export async function createScene(container, options = {}) {
     }
   }
 
+  // Tastaturets tryk på raketten gør det samme som en finger: under turen slutter det turen.
+  function onRocketButton() {
+    if (state.ride) {
+      interruptRide();
+      return;
+    }
+    tapRocket();
+    container.dispatchEvent(new CustomEvent('scene:rockettap'));
+  }
+
   container.addEventListener('pointermove', onPointerMove);
   container.addEventListener('pointerleave', onPointerLeave);
   container.addEventListener('pointerdown', onPointerDown);
   container.addEventListener('pointerup', onPointerUp);
+  rocketButton.addEventListener('click', onRocketButton);
+  rocketButton.addEventListener('focus', requestFrame);
 
   function onContextLost(event) {
     event.preventDefault();
     state.contextLost = true;
-    if (frameHandle) {
-      cancelAnimationFrame(frameHandle);
-      frameHandle = 0;
-    }
+    loop.cancel();
     finishTransients();
   }
 
@@ -1712,10 +1772,7 @@ export async function createScene(container, options = {}) {
       settleReady(false);
     }
     state.destroyed = true;
-    if (frameHandle) {
-      cancelAnimationFrame(frameHandle);
-      frameHandle = 0;
-    }
+    loop.cancel();
     clearTimeout(clearTimer);
     resizeObserver.disconnect();
     intersectionObserver.disconnect();
@@ -1724,6 +1781,8 @@ export async function createScene(container, options = {}) {
     container.removeEventListener('pointerleave', onPointerLeave);
     container.removeEventListener('pointerdown', onPointerDown);
     container.removeEventListener('pointerup', onPointerUp);
+    rocketButton.removeEventListener('click', onRocketButton);
+    rocketButton.removeEventListener('focus', requestFrame);
     canvas.removeEventListener('webglcontextlost', onContextLost);
     canvas.removeEventListener('webglcontextrestored', onContextRestored);
     disposeObject(scene);
@@ -1793,6 +1852,7 @@ export async function createScene(container, options = {}) {
     say: (text) => say(text),
     celebrate,
     ride,
+    stopRide: interruptRide,
     setPaused,
     resize,
     destroy,

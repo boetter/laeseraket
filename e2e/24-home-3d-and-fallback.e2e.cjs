@@ -1,6 +1,8 @@
 // S24: Rumrejsen i 3D, når enheden kan — og banen i 2D, når WebGL mangler. Siden virker begge veje,
-// og på en telefon (390 px) kan man aldrig rulle sidelæns. "Flyv med" siger "Flyver…" under turen og
-// beholder fokus, og på telefonen viser rejsekortet hele turen under scenen.
+// og på en telefon (390 px) kan man aldrig rulle sidelæns. "Flyv med" hedder "Stop turen" under turen
+// og stopper den (også med Esc), fokus bliver på knappen, og på telefonen viser rejsekortet hele turen.
+// En langsom forbindelse er ikke et dårligt grafikkort: tager det længere end scenens 8 sekunder at
+// hente 3D-modulerne, kommer scenen alligevel, og imens siger pladsen "Raketten gør klar …".
 const assert = require('node:assert/strict');
 
 // Ingen konsolfejl er forventet på forsiden.
@@ -37,16 +39,34 @@ module.exports = {
     await a.page.locator('.journey__actions button', { hasText: 'Flyv med' }).waitFor({ state: 'visible' });
     // På en bred skærm viser scenen selv hele vejen: intet rejsekort.
     assert.equal(await a.page.locator('.journey__map').isHidden(), true, 'rejsekortet kun på smalle skærme');
-    // Under turen: "Flyver…", slået fra — men fokus bliver på knappen, også når turen er slut.
+    // En tur, der kører til ende, siger "Her er vi!" ved raketten. Bliver den stoppet, kommer det aldrig.
+    await a.page.evaluate(() => {
+      window.__said = [];
+      new MutationObserver(() => {
+        for (const node of document.querySelectorAll('#journey .scene-say')) window.__said.push(node.textContent);
+      }).observe(document.querySelector('#journey'), { childList: true, subtree: true });
+    });
+    // Under turen hedder knappen "Stop turen", og fokus bliver på den, også når turen er slut.
     await ride.focus();
     await a.page.keyboard.press('Enter');
-    await helpers.waitForText(a.page, '.journey__ride', 'Flyver');
-    assert.equal(await ride.getAttribute('aria-disabled'), 'true');
-    assert.equal(await ride.evaluate(node => node === document.activeElement), true, 'fokus bliver på "Flyv med" under turen');
-    // Et tryk på rummet afbryder turen; kameraet glider hjem, og knappen kommer tilbage.
+    await helpers.waitForText(a.page, '.journey__ride', 'Stop turen');
+    assert.equal(await ride.getAttribute('aria-disabled'), null, 'knappen virker under turen');
+    assert.equal(await ride.evaluate(node => node === document.activeElement), true, 'fokus bliver på knappen under turen');
+    // Tastaturet kan stoppe turen med knappen ...
+    await a.page.keyboard.press('Enter');
+    await helpers.waitForText(a.page, '.journey__ride', 'Flyv med');
+    assert.equal(await ride.evaluate(node => node === document.activeElement), true, 'fokus bliver på "Flyv med" efter turen');
+    // ... og med Esc.
+    await a.page.keyboard.press('Enter');
+    await helpers.waitForText(a.page, '.journey__ride', 'Stop turen');
+    await a.page.keyboard.press('Escape');
+    await helpers.waitForText(a.page, '.journey__ride', 'Flyv med');
+    // Et tryk på rummet afbryder også turen; kameraet glider hjem, og knappen kommer tilbage.
+    await ride.click();
+    await helpers.waitForText(a.page, '.journey__ride', 'Stop turen');
     await a.page.locator('#journey canvas').click({ position: { x: 40, y: 40 } });
     await helpers.waitForText(a.page, '.journey__ride', 'Flyv med');
-    assert.equal(await ride.getAttribute('aria-disabled'), null);
+    assert.equal((await a.page.evaluate(() => window.__said)).includes('Her er vi!'), false, 'alle tre ture blev stoppet undervejs');
     await assertDataUntouched(helpers, a.page, server, expected, operations);
     a.assertNoErrors();
 
@@ -83,5 +103,38 @@ module.exports = {
     assert.ok(widths[0] <= widths[1], `vandret rulning på telefon: ${widths}`);
     await assertDataUntouched(helpers, b.page, server, expected, operations);
     b.assertNoErrors();
+
+    // 3) Langsom hentning: scene.js holdes tilbage, til scenens 8-sekunders frist er gået.
+    const c = await helpers.openPage(browser, { allow: ALLOW });
+    cleanup(c.context);
+    let release;
+    const released = new Promise(resolve => {
+      release = resolve;
+    });
+    let requested;
+    const asked = new Promise(resolve => {
+      requested = resolve;
+    });
+    await c.page.route(/\/src\/scene\/scene\.js$/, async route => {
+      requested();
+      await released;
+      await route.continue();
+    });
+    await c.page.goto(`${server.url}/`);
+    await waitValue(c.page, expected.total);
+    // Rejsen er begyndt at hente scenen (fristen er sat, før modulet bliver bedt om).
+    await asked;
+    await helpers.waitForText(c.page, '#journey .journey-loading', 'Raketten gør klar');
+    const stageBefore = await c.page.locator('#journey').boundingBox();
+    // En timer i siden, sat efter rejsens egen frist og med længere ventetid, ringer først efter den.
+    await c.page.evaluate(() => new Promise(resolve => setTimeout(resolve, 8500)));
+    assert.equal(await c.page.locator('#journey .track-rocket').count(), 0, 'ingen 2D-bane, mens 3D stadig hentes');
+    release();
+    await c.page.waitForSelector('#journey canvas');
+    await helpers.waitFor(c.page, () => !document.querySelector('#journey .journey-loading'));
+    assert.equal(await c.page.locator('#journey .track-rocket').count(), 0, 'scenen kom, selv om den var længe om at blive hentet');
+    assert.deepEqual(await c.page.locator('#journey').boundingBox(), stageBefore, 'intet flytter sig, når scenen kommer');
+    await assertDataUntouched(helpers, c.page, server, expected, operations);
+    c.assertNoErrors();
   }
 };

@@ -25,6 +25,30 @@
   animation: none;
 }
 
+/* "Raketten gør klar …": står oven på gløden og fylder intet, så intet flytter sig, når scenen kommer.
+   Den tones først frem efter et øjeblik, så en hurtig enhed aldrig når at blinke med den. */
+.journey-loading__text {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  text-align: center;
+  font: 500 16px/1.2 var(--display, 'Fredoka'), system-ui, sans-serif;
+  color: var(--muted, #B7C1E5);
+  animation: journey-hint 0.6s ease 0.8s both;
+}
+
+.journey-host--static .journey-loading__text {
+  animation: none;
+}
+
+@keyframes journey-hint {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes journey-breathe {
   0%,
   100% {
@@ -154,6 +178,16 @@
   display: block;
   font-weight: 400;
   color: #5B6693;
+}
+
+.track-mark__text {
+  display: block;
+  transition: transform 0.4s ease;
+}
+
+/* Raketten står oven på mærket: teksten flytter ned under raketten, så den stadig kan læses. */
+.track-mark--aside .track-mark__text {
+  transform: translateY(38px);
 }
 
 .track-mark--pulse i {
@@ -373,7 +407,9 @@
   }
 }
 
-/* Samme trin som den gamle app, men målt på containeren i stedet for vinduet. */
+/* Samme trin som den gamle app, men målt på containeren i stedet for vinduet. Browsere uden
+   container queries (iOS 15, netop de ældre enheder, appen anbefaler banen til) får de samme trin
+   målt på vinduet længere nede: på forsiden er banen næsten lige så bred som vinduet. */
 @container track (max-width: 880px) {
   .track {
     transform: scale(0.85);
@@ -402,6 +438,40 @@
 
   .track-mark {
     display: none;
+  }
+}
+
+/* Skal stå i takt med de to container-regler ovenfor. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 880px) {
+    .track {
+      transform: scale(0.85);
+    }
+  }
+
+  @media (max-width: 590px) {
+    .track {
+      --track-left: 52px;
+      --track-span: calc(100% - 120px);
+      margin: 0 -34px;
+      transform: scale(0.72);
+    }
+
+    .track-planet-wrap {
+      right: 0;
+    }
+
+    .track-start {
+      left: 10px;
+    }
+
+    .track-dash {
+      right: 68px;
+    }
+
+    .track-mark {
+      display: none;
+    }
   }
 }
 
