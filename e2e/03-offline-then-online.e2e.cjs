@@ -7,7 +7,7 @@ module.exports = {
     const { expected } = await helpers.importEsm('fixtures/family.js');
     const server = cleanup(await helpers.startServer(port, { seed: true }));
     // Offline-forsøget giver en netværksfejl i konsollen; den er fremprovokeret.
-    const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: [/ERR_INTERNET_DISCONNECTED/] });
+    const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: helpers.NETWORK_DOWN });
     cleanup(context);
     await page.goto(`${server.url}/`);
     await helpers.waitForSynced(page);

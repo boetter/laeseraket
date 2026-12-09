@@ -4,7 +4,6 @@
 const assert = require('node:assert/strict');
 
 // Serveren fejler og slukkes med vilje undervejs.
-const ALLOW = [/ERR_CONNECTION_REFUSED/, /ERR_EMPTY_RESPONSE/, /ERR_FAILED/, /Failed to fetch/];
 const OLD_CACHE = 'laeseraket-shell-v4';
 
 module.exports = {
@@ -13,7 +12,7 @@ module.exports = {
     const { KEYS, legacy } = helpers;
     const { expected } = await helpers.importEsm('fixtures/family.js');
     const before = cleanup(await helpers.startServer(port, { seed: true, overlay: 'fixtures/v2-app' }));
-    const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: ALLOW, serviceWorkers: 'allow' });
+    const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: helpers.NETWORK_DOWN, serviceWorkers: 'allow' });
     cleanup(context);
 
     // 1) Den gamle app, med sin egen service worker.

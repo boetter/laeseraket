@@ -3,9 +3,12 @@
 // kender hyldebøger eller figurer, og (3) når den gamle app imens har gemt oven i den afviste hyldebog.
 // Hver gang når ændringen frem præcis én gang, og listen tømmes.
 const assert = require('node:assert/strict');
+const { NETWORK_DOWN } = require('./helpers.cjs');
 
-// Browseren logger selv 422-svarene; det er netop dem, scenariet fremprovokerer.
-const ALLOW = [/status of 422/, /journey\.css/, /MIME type/];
+// Browseren logger selv 422-svarene; det er netop dem, scenariet fremprovokerer. Serverne skiftes
+// desuden ud undervejs på samme port, så et forsøg på at synkronisere kan ramme det øjeblik,
+// hvor ingen svarer.
+const ALLOW = [/status of 422/, /journey\.css/, /MIME type/, ...NETWORK_DOWN];
 const TWO_HOURS = 2 * 60 * 60 * 1000;
 
 async function rejectedList(page, helpers) {

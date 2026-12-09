@@ -421,6 +421,7 @@ button.spine:active { transform: translateY(-6px); }
 /* hylden: en plade med forkant og lysliste i læserens farve */
 /* contain: reolens bredde bestemmes af omgivelserne, aldrig af bøgerne — rækkerne pakkes efter den målte bredde. */
 .shelf { position: relative; contain: inline-size; }
+.shelf__ruler { height: 0; }
 .shelf__row {
   position: relative; z-index: 1; display: flex; align-items: flex-end; flex-wrap: nowrap; gap: 2px;
   min-height: 150px; padding: 16px 30px 0 22px;

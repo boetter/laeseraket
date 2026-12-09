@@ -3,7 +3,6 @@
 const assert = require('node:assert/strict');
 
 // Serveren slukkes med vilje undervejs: netværksfejlene i konsollen er fremprovokerede.
-const ALLOW = [/ERR_CONNECTION_REFUSED/, /ERR_EMPTY_RESPONSE/, /ERR_FAILED/, /Failed to fetch/];
 const VIEWS = ['shelf', 'stats', 'admin', 'home'];
 
 module.exports = {
@@ -13,7 +12,7 @@ module.exports = {
     const { shellFiles } = await helpers.importEsm('scripts/shell.mjs');
     const online = cleanup(await helpers.startServer(port, { seed: true }));
     // Uden reduceret bevægelse, så 3D-scenen (og dermed three.js) er en del af det, der skal virke uden net.
-    const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: ALLOW, serviceWorkers: 'allow', reducedMotion: 'no-preference' });
+    const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: helpers.NETWORK_DOWN, serviceWorkers: 'allow', reducedMotion: 'no-preference' });
     cleanup(context);
     await page.goto(`${online.url}/`);
     await helpers.waitForSynced(page);

@@ -11,6 +11,8 @@ const noScroll = page => page.evaluate(() => document.documentElement.scrollWidt
 
 // Arket skal ligge helt inden for skærmen (det må gerne scrolle inden i sig selv).
 async function sheetFits(page, label) {
+  // Arket glider op nedefra: mål først, når det står stille (hvor længe det tager, afhænger af browseren).
+  await page.waitForFunction(() => document.querySelector('dialog[open]').getAnimations().every(animation => animation.playState === 'finished'));
   const box = await page.evaluate(() => {
     const rect = document.querySelector('dialog[open]').getBoundingClientRect();
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: innerWidth, height: innerHeight };
@@ -23,7 +25,6 @@ async function sheetFits(page, label) {
 async function openAndClose(page, label, open) {
   await open();
   await page.waitForSelector('dialog[open]');
-  await page.waitForTimeout(120);
   await sheetFits(page, label);
   await page.keyboard.press('Escape');
   await tools.closed(page);
@@ -95,7 +96,6 @@ module.exports = {
     await card.getByRole('button', { name: '🔖 Flyt bogmærket' }).click();
     const mark = tools.sheet(page);
     assert.equal(await mark.locator('input[type="range"]').count(), 0);
-    await page.waitForTimeout(120);
     await sheetFits(page, 'bogmærke uden sidetal');
     await mark.locator('[name="progress"]').fill('80');
     await mark.locator('[name="pages"]').fill('80');

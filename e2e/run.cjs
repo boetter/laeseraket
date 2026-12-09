@@ -1,9 +1,12 @@
 // Kører e2e-scenarierne: node e2e/run.cjs [navn …]
 // Hvert scenarie starter sine egne dev-servere på porte fra E2E_PORT (standard 4400) til +9.
+// E2E_BROWSER=webkit (eller firefox) kører de samme scenarier i en anden browsermotor.
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const playwright = require('playwright');
 const helpers = require('./helpers.cjs');
+
+const BROWSER = process.env.E2E_BROWSER || 'chromium';
 
 const BASE_PORT = Number(process.env.E2E_PORT || 4400);
 const SCENARIO_TIMEOUT = 90_000;
@@ -25,7 +28,12 @@ async function main() {
     console.error(`Ingen scenarier matcher: ${filters.join(', ')}`);
     process.exit(1);
   }
-  const browser = await chromium.launch();
+  const engine = playwright[BROWSER];
+  if (!engine || typeof engine.launch !== 'function') {
+    console.error(`Ukendt browser: ${BROWSER}`);
+    process.exit(1);
+  }
+  const browser = await engine.launch();
   const results = [];
   for (const file of selected) {
     const scenario = require(path.join(__dirname, file));

@@ -256,6 +256,9 @@ const COMPACT_BELOW = 520;
 // covers: true for forside-ud-rækker. label: tekst eller elementer til skiltet under hylden.
 export function shelfRows(nodes, { covers = false, label = '', empty = '' } = {}) {
   const host = el('div', { class: 'shelf' });
+  // Bredden måles på en linje uden højde. Reolen selv skifter højde, hver gang den bygges om,
+  // så en måler på den ville udløse sig selv — det melder browseren som en fejl i konsollen.
+  const ruler = el('div', { class: 'shelf__ruler', 'aria-hidden': 'true' });
   let lastSignature = null;
 
   function layout(width) {
@@ -283,11 +286,11 @@ export function shelfRows(nodes, { covers = false, label = '', empty = '' } = {}
       parts.push(el('div', { class: `shelf__row${covers ? ' shelf__row--covers' : ''}` }, content));
       parts.push(el('div', { class: 'shelf__plank' }, index === rows.length - 1 && label ? el('span', { class: 'shelf__label' }, label) : null));
     });
-    host.replaceChildren(...parts);
+    host.replaceChildren(ruler, ...parts);
   }
 
   layout(320); // smal start, så reolen aldrig presser siden bredere; ResizeObserver retter til den rigtige bredde
-  if (typeof ResizeObserver === 'function') new ResizeObserver(entries => layout(entries[0].contentRect.width)).observe(host);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(entries => layout(entries[0].contentRect.width)).observe(ruler);
   return host;
 }
 

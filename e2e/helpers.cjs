@@ -47,6 +47,13 @@ function serverOperations(server) {
     .map(([, value]) => value);
 }
 
+// Browserens egne konsolbeskeder, når nettet eller serveren er væk. De lyder forskelligt i
+// Chromium og WebKit, så scenarier, der selv slukker for nettet, tillader dem alle.
+const NETWORK_DOWN = [
+  /ERR_INTERNET_DISCONNECTED/, /ERR_CONNECTION_REFUSED/, /ERR_EMPTY_RESPONSE/, /ERR_FAILED/, /Failed to fetch/,
+  /WebKit encountered an internal error/, /Could not connect to/, /Connection terminated unexpectedly/, /Connection reset/, /Load failed/
+];
+
 /**
  * Ny browser-kontekst, hvor hver konsolfejl og pageerror registreres.
  * allow: regulære udtryk for fejl, som scenariet selv fremprovokerer (fx en 422 eller offline).
@@ -156,6 +163,7 @@ const legacy = {
 
 module.exports = {
   KEYS,
+  NETWORK_DOWN,
   ROOT,
   STORE_NAME,
   addBook,
