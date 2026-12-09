@@ -232,7 +232,7 @@ test('sync() afviser aldrig, heller ikke når netværket og onStatus fejler', as
 /* ---------- W2: giftpillen ---------- */
 
 for (const status of [400, 413, 422]) {
-  test(`W2: en operation afvist med ${status} sættes i karantæne, og resten sendes`, async () => {
+  test(`W2: en operation afvist med ${status} lægges til side, og resten sendes`, async () => {
     const storage = fakeStorage();
     const server = fakeServer();
     const { store } = makeStore(storage, server);
@@ -247,12 +247,13 @@ for (const status of [400, 413, 422]) {
     const [entry] = storage.json(REJECTED_KEY);
     assert.equal(entry.operation.operationId, poison.operationId);
     assert.equal(entry.status, status);
+    assert.equal(entry.attempts, 1);
     assert.equal(entry.error, 'Simuleret');
     assert.ok(!Number.isNaN(Date.parse(entry.at)));
     const stored = await server.operations();
     assert.ok(stored.some(op => op.operationId === fine.operationId));
     assert.ok(!stored.some(op => op.operationId === poison.operationId));
-    // Den afviste version må ikke heles op igen og igen.
+    // Inden for ventetiden må den afviste version ikke heles op igen og igen.
     const again = await store.sync();
     assert.equal(again.healed, 0);
     assert.equal(server.posts().filter(op => op.book?.id === poison.book.id).length, 1);
@@ -290,13 +291,14 @@ test('W2: en ægte valideringsfejl fra serveren (ugyldig bog) blokerer ikke køe
   assert.equal(loadRejected(storage)[0].error, 'Bog-id skal være et UUID');
 });
 
-test('karantænelisten deduplikerer på operationId og beholder de 200 nyeste', () => {
+test('listen over afviste ændringer samler samme version i én post og beholder de 200 nyeste', () => {
   const storage = fakeStorage();
   const op = upsert(newBook('X', 1));
   rejectOperation(op, 422, 'a', storage);
   rejectOperation(op, 422, 'b', storage);
   assert.equal(loadRejected(storage).length, 1);
   assert.equal(loadRejected(storage)[0].error, 'b');
+  assert.equal(loadRejected(storage)[0].attempts, 2);
   for (let index = 0; index < 205; index++) rejectOperation(upsert(newBook(`Y${index}`, 1)), 400, '', storage);
   const rejected = loadRejected(storage);
   assert.equal(rejected.length, 200);
@@ -393,7 +395,7 @@ test('W3: hylde, profiler og præmie heles; en v1-migreret præmie heles aldrig'
   assert.equal(server.posts().at(-1).prize, 'Ny');
 });
 
-test('W3: en version i karantænelisten heles ikke', async () => {
+test('W3: en afvist version heles ikke, mens den er i sin ventetid', async () => {
   const book = newBook('Afvist', 13);
   const storage = fakeStorage({ [STORAGE_KEY]: JSON.stringify({ books: [book] }) });
   rejectOperation(upsert(book), 422, 'nej', storage);

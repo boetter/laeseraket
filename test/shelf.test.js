@@ -240,3 +240,32 @@ test('stableUuid er deterministisk, UUID-formet og spreder sig', () => {
   // Eget navnerum: ikke det samme som v1-migreringens id for samme seed.
   assert.notEqual(stableUuid('1'), '1');
 });
+
+test('hyldebøger kræver tidspunkter i den præcise form, appen selv skriver — bøger gør ikke', () => {
+  const loose = ['Wed, 09 Dec 2026 10:00:00 GMT', '2026-12-09T10:00:00Z', '2026-12-09', '2026-12-09T10:00:00.000+01:00'];
+  for (const stamp of loose) {
+    for (const field of ['createdAt', 'updatedAt', 'startedAt', 'finishedAt', 'deletedAt']) {
+      const item = { ...baseItem(), [field]: stamp };
+      assert.equal(validateShelfItem(item), 'Versionsdatoen er ugyldig', `${field}: ${stamp}`);
+      assert.deepEqual(validateOperation({ ...shelfOp(item), createdAt: T0 }), { ok: false, error: 'Versionsdatoen er ugyldig' });
+      assert.equal(serverValidateShelfItem(item), 'Versionsdatoen er ugyldig');
+      assert.deepEqual(sanitizeState({ shelf: [item] }).shelf, [], 'en løs dato kommer heller ikke ind i tilstanden');
+    }
+  }
+  // null/undefined betyder "ikke sat" og er stadig gyldige.
+  assert.equal(validateShelfItem({ ...baseItem(), finishedAt: null, deletedAt: undefined }), '');
+  // Bøger beholder den løse regel præcis som før: gamle enheder har skrevet andre former.
+  const book = { id: itemId, title: 'Ronja', author: '', pages: 10, reader: 'hugo', emoji: '😂', comment: '', date: '2026-12-09', deletedAt: null };
+  for (const stamp of ['Wed, 09 Dec 2026 10:00:00 GMT', '2026-12-09T10:00:00Z']) {
+    const loose = { ...book, createdAt: stamp, updatedAt: stamp };
+    assert.equal(validBook(loose), true, stamp);
+    assert.deepEqual(validateOperation({ operationId: stableUuid(`løs-${stamp}`), type: 'upsert', createdAt: stamp, book: loose }), { ok: true });
+  }
+});
+
+test('alt hvad appen selv laver af hyldebøger, har tidspunkter i den præcise form', () => {
+  const item = createShelfItem({ reader: 'hugo', status: 'reading', title: 'Momo' });
+  assert.equal(validShelfItem(item), true);
+  const { item: finished } = finishShelfItem(item, { pages: 10, date: '2026-12-09', emoji: '🤩' });
+  assert.equal(validShelfItem(finished), true);
+});

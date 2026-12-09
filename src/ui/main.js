@@ -157,7 +157,7 @@ function paintStatus({ phase, pending, rejected, lastSync }) {
     : 'Starter…';
   syncNode.className = `sync ${phase === 'online' ? 'ok' : phase}`;
   problemNode.hidden = rejected === 0;
-  problemNode.textContent = `⚠️ ${plural(rejected, 'ændring', 'ændringer')} kunne ikke gemmes i familiens fælles logbog`;
+  problemNode.textContent = `⚠️ ${plural(rejected, 'ændring', 'ændringer')} kunne ikke gemmes i familiens fælles logbog endnu`;
 }
 
 function handleStatus(status) {
@@ -274,9 +274,26 @@ const router = createRouter(showView);
 
 /* ---------- opstart ---------- */
 
+// En enhed, der har bøger liggende fra den gamle udgave, får én gang at vide, hvad der er nyt — og at
+// alt er fulgt med. Nye enheder har intet "før", og ?still=1 skal aldrig have en dialog i vejen.
+function greet() {
+  if (still || prefs.get('welcomed')) return;
+  if (!visibleBooks(previous).length) {
+    prefs.set('welcomed', true);
+    return;
+  }
+  import('./welcome.js')
+    .then(module => {
+      module.openWelcome(ctx);
+      prefs.set('welcomed', true);
+    })
+    .catch(error => console.error('Velkomsten kunne ikke vises:', error));
+}
+
 scatterStars($('#stars'));
 paintMute(previous);
 router.start();
+greet();
 sync();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 

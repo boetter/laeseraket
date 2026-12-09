@@ -2,9 +2,14 @@
 // headers fra netlify.toml, API'et kørt gennem de rigtige handlers mod en
 // hukommelses-store, og /__dev/-endpoints til at styre fejl og forsinkelser i e2e-tests.
 //
-//   node scripts/dev-server.mjs --port 8888 [--root .] [--seed] [--overlay fixtures/v2-app]
+//   node scripts/dev-server.mjs --port 8888 [--root .] [--seed] [--overlay fixtures/v2-app] [--handlers fixtures/v2-server]
+//
+// --handlers fixtures/v2-server kører den frosne gamle server i stedet for de nye handlers, på
+// samme hukommelses-store — så en tilbagerulning af Netlify kan efterlignes lokalt.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
+import { register } from 'node:module';
 import { readFile, stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import path from 'node:path';
@@ -98,6 +103,32 @@ async function findStatic(roots, pathname) {
   return '';
 }
 
+// De frosne funktioner importerer '@netlify/blobs', som ikke findes lokalt. En resolve-hook peger
+// pakken over på den hukommelses-store, som den aktuelle anmodning hører til (AsyncLocalStorage),
+// så flere servere i samme proces aldrig blander deres lagre sammen.
+const blobScope = new AsyncLocalStorage();
+let frozenHooks = false;
+
+async function loadFrozenHandlers(rootDir, dir) {
+  if (!frozenHooks) {
+    globalThis.__laeseraketDevBlobs = blobScope;
+    const hooks = `export async function resolve(specifier, context, next) {
+  if (specifier === '@netlify/blobs') {
+    return { url: 'data:text/javascript,export const getStore = (...args) => globalThis.__laeseraketDevBlobs.getStore().getStore(...args);', shortCircuit: true };
+  }
+  return next(specifier, context);
+}`;
+    register(`data:text/javascript,${encodeURIComponent(hooks)}`);
+    frozenHooks = true;
+  }
+  const load = async name => (await import(pathToFileURL(path.resolve(rootDir, dir, name)).href)).default;
+  const [operations, state] = await Promise.all([load('operations.mjs'), load('state.mjs')]);
+  return {
+    operations: (request, { getStore }) => blobScope.run({ getStore }, () => operations(request)),
+    state: (request, { getStore }) => blobScope.run({ getStore }, () => state(request))
+  };
+}
+
 async function writeOperations(blobs, operations) {
   const store = blobs.getStore(STORE_NAME);
   let written = 0;
@@ -109,8 +140,11 @@ async function writeOperations(blobs, operations) {
   return written;
 }
 
-export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = null, seed = false, blobs = null, host = '127.0.0.1' } = {}) {
+export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = null, handlers = null, seed = false, blobs = null, host = '127.0.0.1' } = {}) {
   const rootDir = path.resolve(root);
+  const api = handlers
+    ? await loadFrozenHandlers(rootDir, handlers)
+    : { operations: handleOperations, state: handleState };
   const roots = overlay ? [path.resolve(rootDir, overlay), rootDir] : [rootDir];
   const staticHeaders = parseNetlifyHeaders(await readFile(path.join(rootDir, 'netlify.toml'), 'utf8'));
   const memory = blobs || createMemoryBlobs();
@@ -151,7 +185,7 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
       body: hasBody ? Readable.toWeb(request) : undefined,
       duplex: hasBody ? 'half' : undefined
     });
-    const handler = target === 'state' ? handleState : handleOperations;
+    const handler = target === 'state' ? api.state : api.operations;
     const webResponse = await handler(webRequest, { getStore: memory.getStore });
     response.writeHead(webResponse.status, Object.fromEntries(webResponse.headers));
     response.end(Buffer.from(await webResponse.arrayBuffer()));
@@ -269,6 +303,7 @@ function parseArgs(argv) {
     else if (arg === '--port') options.port = Number(argv[++index]);
     else if (arg === '--root') options.root = argv[++index];
     else if (arg === '--overlay') options.overlay = argv[++index];
+    else if (arg === '--handlers') options.handlers = argv[++index];
     else if (arg === '--host') options.host = argv[++index];
     else throw new Error(`Ukendt argument: ${arg}`);
   }
@@ -278,5 +313,5 @@ function parseArgs(argv) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const options = parseArgs(process.argv.slice(2));
   const { url } = await startDevServer(options);
-  console.log(`Læseraketten kører på ${url}${options.seed ? ' (med familiens testdata)' : ''}${options.overlay ? ` · overlay: ${options.overlay}` : ''}`);
+  console.log(`Læseraketten kører på ${url}${options.seed ? ' (med familiens testdata)' : ''}${options.overlay ? ` · overlay: ${options.overlay}` : ''}${options.handlers ? ` · server: ${options.handlers}` : ''}`);
 }

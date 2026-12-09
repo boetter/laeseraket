@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { UI_KEY } from '../src/config.js';
 import { createPrefs } from '../src/ui/prefs.js';
 import { parseRoute, routeHash } from '../src/ui/router.js';
+import { carriedText } from '../src/ui/welcome.js';
 
 function fakeStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -60,4 +61,9 @@ test('prefs: subscribe får besked om ændringer og kan melde fra', () => {
   stop();
   prefs.set('journeyMode', '3d');
   assert.deepEqual(heard, [['journeyMode', '2d']]);
+});
+
+test('velkomsten fortæller, hvor meget der er fulgt med over i den nye udgave', () => {
+  assert.equal(carriedText({ bookCount: 28, total: 9673 }), 'Alle jeres bøger er fløjet med: 28 bøger og 9.673 sider.');
+  assert.equal(carriedText({ bookCount: 1, total: 96 }), 'Alle jeres bøger er fløjet med: 1 bog og 96 sider.');
 });

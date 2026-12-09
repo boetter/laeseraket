@@ -34,38 +34,8 @@ export function rankLine({ pages, rank, nextRank }) {
 
 /* ---------- medaljer ---------- */
 
-const bookCount = target => plural(target, 'bog', 'bøger');
-
-// Hvor langt man er nået mod en medalje, sagt så et barn forstår det.
-// badge = { id, earned, progress: { current, target } } fra readerStats().
-export function badgeProgressText(badge) {
-  if (badge.earned) return 'Opnået! 🎉';
-  const { current, target } = badge.progress;
-  switch (badge.id) {
-    case 'first':
-    case 'books5':
-    case 'books10':
-      return `${fmt(current)} af ${bookCount(target)}`;
-    case 'pages1000':
-    case 'pages2500':
-    case 'goal':
-    case 'bonus':
-      return `${fmt(current)} af ${fmt(target)} sider`;
-    case 'big300':
-    case 'big500':
-      return current > 0 ? `Tykkeste bog: ${fmt(current)} af ${fmt(target)} sider` : 'Ingen bog læst færdig endnu';
-    case 'bookworm':
-      return `${fmt(current)} af ${bookCount(target)} på én måned`;
-    case 'shelf3':
-      return `${fmt(current)} af ${bookCount(target)} på hylden`;
-    case 'finisher':
-      return 'Ingen bog læst færdig fra hylden endnu';
-    default:
-      return `${fmt(current)} af ${fmt(target)}`;
-  }
-}
-
-export const badgeShare = badge => (badge.earned ? 1 : clamp(badge.progress.current / Math.max(1, badge.progress.target), 0, 1));
+// Medaljernes ord deles med statistik-siden.
+export { badgeProgressText, badgeShare } from './badge-text.js';
 
 /* ---------- bogmærket ---------- */
 
@@ -102,6 +72,18 @@ export function bookmarkMessage(progress, pages) {
 
 // Et af de hurtige "+10"-tryk: aldrig forbi sidste side (eller appens loft, når sidetallet er ukendt).
 export const stepProgress = (progress, step, pages) => clamp(Math.round(Number(progress) || 0) + step, 0, pages > 0 ? pages : MAX_PAGES);
+
+// "Læser nu" står i den rækkefølge, bøgerne blev taget i brug — den nyeste nederst, også når den
+// kommer fra ønskehylden. Forsiden sorterer efter seneste bogmærke, men her må kortene aldrig bytte
+// plads under barnets finger.
+const startOf = item => String(item.startedAt || item.createdAt);
+export const readingOrder = list => [...list].sort((a, b) => startOf(a).localeCompare(startOf(b))
+  || String(a.createdAt).localeCompare(String(b.createdAt))
+  || String(a.id).localeCompare(String(b.id)));
+
+// Et tal, der tæller op (eller ned) fra from til to: værdien efter andelen t (0–1) af tiden.
+// Kurven bremser blødt op til sidst, ligesom væsken i røret.
+export const countStep = (from, to, t) => Math.round(from + (to - from) * (1 - (1 - clamp(t, 0, 1)) ** 3));
 
 /* ---------- formularer ---------- */
 

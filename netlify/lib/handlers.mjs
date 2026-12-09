@@ -1,8 +1,13 @@
 import { emptyState, mergeOperations, validateOperation } from '../../src/state.js';
 import { LEGACY_BLOB_KEY, LEGACY_STORE, migrateLegacyState } from '../../src/legacy.js';
+import { MAX_OPERATION_BYTES } from '../../src/config.js';
 
 export const STORE_NAME = 'familie-laeseraket-v2';
-export const MAX_BYTES = 16_384;
+// Grænsen bor i src/config.js, så klienten aldrig gemmer noget, serveren vil afvise.
+export const MAX_BYTES = MAX_OPERATION_BYTES;
+// Ingen ægte operation er dybere end fire niveauer (operation → bog → felt). Dybere data
+// kan vælte JSON-behandlingen hos serveren eller klienterne og afvises derfor.
+export const MAX_DEPTH = 8;
 // Antal blobs der hentes ad gangen, så en lang log ikke åbner tusindvis af forbindelser på én gang.
 export const READ_CONCURRENCY = 32;
 
@@ -41,6 +46,22 @@ async function readLimitedBody(request, limit) {
   return bytes;
 }
 
+// Hvor dybt er værdien indlejret? Det øverste objekt er niveau 1. Tælles med en
+// eksplicit stak — en rekursiv udgave ville selv kunne løbe tør for stak.
+// Stopper, så snart grænsen er passeret.
+export function tooDeep(value, limit = MAX_DEPTH) {
+  const stack = [[value, 1]];
+  while (stack.length) {
+    const [current, depth] = stack.pop();
+    if (current === null || typeof current !== 'object') continue;
+    if (depth > limit) return true;
+    for (const child of Object.values(current)) {
+      if (child !== null && typeof child === 'object') stack.push([child, depth + 1]);
+    }
+  }
+  return false;
+}
+
 export async function handleOperations(request, { getStore, now = () => new Date() }) {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   if (Number(request.headers.get('content-length') || 0) > MAX_BYTES) return tooLarge();
@@ -52,6 +73,7 @@ export async function handleOperations(request, { getStore, now = () => new Date
   } catch {
     return json({ error: 'Ugyldig JSON' }, 400);
   }
+  if (tooDeep(operation)) return json({ error: 'Operationen er for dybt indlejret' }, 422);
   const result = validateOperation(operation);
   if (!result.ok) return json({ error: result.error }, 422);
   const store = getStore(STORE_NAME);
@@ -91,6 +113,9 @@ export async function handleState(request, { getStore }) {
   const { blobs } = await store.list({ prefix: 'operations/' });
   // Alle operationer læses: nøglerne er tilfældige UUID'er, så en afskæring ville skjule tilfældige bøger.
   const operations = await mapWithConcurrency(blobs, READ_CONCURRENCY, blob => store.get(blob.key, { type: 'json' }));
-  const state = mergeOperations(operations.filter(Boolean), await baseState(getStore));
+  // En for dyb operation, der allerede ligger i lageret, springes over, så den ikke kan
+  // tage hele familiens logbog med sig i faldet.
+  const usable = operations.filter(operation => operation && !tooDeep(operation));
+  const state = mergeOperations(usable, await baseState(getStore));
   return json(state);
 }

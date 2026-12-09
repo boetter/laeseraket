@@ -1,4 +1,5 @@
-// S5: En operation serveren afviser for altid, blokerer ikke de næste (W2).
+// S5: En operation serveren afviser, blokerer ikke de næste (W2). Den lægges til side med en
+// ventetid, så den hverken sendes igen og igen eller går tabt (scenarie 10 viser, at den når frem).
 const assert = require('node:assert/strict');
 
 module.exports = {
@@ -17,9 +18,12 @@ module.exports = {
     await helpers.addBook(page, { reader: 'hugo', title: 'Afvist bog', pages: 50 });
     await helpers.waitUntil(async () => {
       const rejected = JSON.parse((await helpers.readStorage(page, KEYS.rejected)) || '[]');
-      return rejected.some(entry => entry.operation?.book?.title === 'Afvist bog' && entry.status === 422);
-    }, 'den afviste operation skal ligge i karantænelisten');
+      return rejected.some(entry => entry.operation?.book?.title === 'Afvist bog' && entry.status === 422 && entry.attempts === 1);
+    }, 'den afviste operation skal ligge på listen over afviste ændringer');
     await helpers.waitForSynced(page);
+    assert.ok(!helpers.serverOperations(server).some(op => op.book?.title === 'Afvist bog'), 'den afviste bog er ikke på serveren');
+    await page.waitForSelector('#sync-problem:not([hidden])');
+    await helpers.waitForText(page, '#sync-problem', '1 ændring kunne ikke gemmes');
 
     await helpers.addBook(page, { reader: 'hugo', title: 'Næste bog', pages: 60 });
     await helpers.waitUntil(() => helpers.serverOperations(server).some(op => op.book?.title === 'Næste bog'), 'den næste bog skal nå serveren');
@@ -28,10 +32,15 @@ module.exports = {
     assert.ok(!helpers.serverOperations(server).some(op => op.book?.title === 'Afvist bog'));
     await helpers.waitForTotal(page, expected.total + 110);
 
-    // En ny runde må ikke prøve at hele den afviste bog op igen.
+    // En genindlæsning inden for ventetiden må ikke prøve den afviste bog igen.
     await page.reload();
     await helpers.waitForSynced(page);
     assert.ok(!helpers.serverOperations(server).some(op => op.book?.title === 'Afvist bog'));
+    const rejected = JSON.parse(await helpers.readStorage(page, KEYS.rejected));
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].attempts, 1, 'intet nyt forsøg');
+    await helpers.waitForText(page, '#sync-problem', '1 ændring kunne ikke gemmes');
+    await helpers.waitForTotal(page, expected.total + 110);
     assertNoErrors();
   }
 };

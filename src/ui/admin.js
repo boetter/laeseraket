@@ -2,7 +2,7 @@
 // Alle ændringer går gennem ctx.actions; siden læser kun selv fra lageret (afviste ændringer
 // og sikkerhedskopien). Hver del opdateres for sig, så et åbent ark eller filvælgeren aldrig nulstilles.
 import { visibleBooks, visibleShelf } from '../state.js';
-import { loadRejected } from '../sync.js';
+import { loadRejected, versionKey } from '../sync.js';
 import { el, plural } from './dom.js';
 import { choicePick, cover } from './kit.js';
 import { backupCard } from './admin-backup.js';
@@ -38,13 +38,14 @@ function safetyCard(ctx) {
   let rejectedSignature = '';
 
   function paintWarning(count) {
-    const entries = count ? loadRejected() : [];
+    // Kun ægte ændringer vises — samme regel som tallet i advarslen (skrald i listen tælles ikke).
+    const entries = count ? loadRejected().filter(entry => versionKey(entry?.operation)) : [];
     const signature = JSON.stringify(entries.map(entry => [entry?.operation?.operationId, entry?.at]));
     warning.hidden = !count;
     if (signature === rejectedSignature) return;
     rejectedSignature = signature;
     warning.replaceChildren(
-      el('p', { class: 'admin-warning__lead' }, `⚠️ ${plural(count, 'ændring', 'ændringer')} kunne ikke gemmes i familiens fælles logbog. De ligger stadig på denne enhed.`),
+      el('p', { class: 'admin-warning__lead' }, `⚠️ ${plural(count, 'ændring', 'ændringer')} kunne ikke gemmes i familiens fælles logbog endnu. De ligger trygt på denne enhed, og appen prøver selv igen senere.`),
       el('ul', { class: 'admin-warning__list' }, [...entries].reverse().map(entry => el('li', {}, [
         el('b', {}, rejectedTitle(entry?.operation)),
         entry?.error ? el('span', {}, ` — ${entry.error}`) : null,
@@ -101,7 +102,7 @@ function trashCard(ctx) {
   const heading = cardTitle('🗑️', 'Papirkurv');
   heading.tabIndex = -1;
   const list = el('div', { class: 'admin-trash__lists' });
-  const node = el('article', { class: 'card admin-card admin-trash' }, [heading, list, el('p', { class: 'card__hint admin-trash__note' }, 'Slettede bøger gemmes i mindst 30 dage.')]);
+  const node = el('article', { class: 'card admin-card admin-trash' }, [heading, list, el('p', { class: 'card__hint admin-trash__note' }, 'Slettede bøger bliver liggende her, så de altid kan hentes tilbage.')]);
   let signature = null;
 
   // Når en række forsvinder, flyttes fokus til nabo-knappen, så tastaturet ikke taber tråden.

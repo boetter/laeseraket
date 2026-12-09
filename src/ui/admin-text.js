@@ -67,7 +67,7 @@ export function syncText(status) {
   return 'Venter på første synkronisering…';
 }
 
-// En afvist ændring som en linje, et menneske kan forstå. entry = { operation, status, error, at }
+// En afvist ændring som en linje, et menneske kan forstå. entry = { operation, status, error, at, attempts }
 export function rejectedTitle(operation) {
   const type = operation?.type;
   if (type === 'upsert') return `Bogen “${operation.book?.title || 'uden titel'}”`;

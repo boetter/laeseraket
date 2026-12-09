@@ -154,7 +154,7 @@ export function openFinishSheet(ctx, id) {
   return openSheet({
     title: 'Færdig! 🚀',
     lead: 'Sejt! Siderne sendes afsted mod præmien.',
-    className: sheetClass(item.reader, 'sheet--form'),
+    className: sheetClass(item.reader, 'sheet--form shelf-finish'),
     content: [
       el('div', { class: 'shelf-finish__book' }, [cover(item, { size: 'small' }), el('div', { class: 'shelf-finish__text' }, [el('b', {}, item.title), item.author ? el('span', {}, item.author) : null])]),
       el('div', { class: 'form-grid' }, [

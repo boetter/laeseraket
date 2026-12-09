@@ -96,3 +96,14 @@ test('profiler med skrald som indhold ignoreres', () => {
     assert.deepEqual(sanitizeState({ profiles }).profiles, {});
   }
 });
+
+test('en figur kræver et tidspunkt i den præcise form, appen selv skriver', () => {
+  for (const stamp of ['Wed, 09 Dec 2026 10:00:00 GMT', '2026-12-09T10:00:00Z']) {
+    const operation = profileOp('hugo', '🦊', stamp);
+    assert.deepEqual(validateOperation(operation), { ok: false, error: 'Versionsdatoen er ugyldig' });
+    assert.deepEqual(serverValidateOperation(operation), { ok: false, error: 'Versionsdatoen er ugyldig' });
+    assert.equal(validProfile({ avatar: '🦊', updatedAt: stamp }), false);
+    assert.deepEqual(sanitizeState({ profiles: { hugo: { avatar: '🦊', updatedAt: stamp } } }).profiles, {});
+  }
+  assert.deepEqual(validateOperation(profileOp('hugo', '🦊', '2026-12-09T10:00:00.000Z')), { ok: true });
+});

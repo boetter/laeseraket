@@ -75,6 +75,11 @@ module.exports = {
     await page.keyboard.press('Escape');
     await tools.closed(page);
 
+    // Kortene står i den rækkefølge, bøgerne kom på hylden: den nye bog står sidst.
+    const order = () => page.locator('.reading').evaluateAll(cards => cards.map(node => node.dataset.id));
+    const before = await order();
+    assert.ok(before.length > 1 && before.at(-1) === id, 'den nye bog står sidst under "Læser nu"');
+
     // Flyt bogmærket: skyder og talfelt følges ad, +10 lægger til.
     await card.getByRole('button', { name: '🔖 Flyt bogmærket' }).click();
     const mark = tools.sheet(page);
@@ -87,6 +92,7 @@ module.exports = {
     await tools.closed(page);
     await helpers.waitForText(page, '#notice', 'Bogmærket står nu på side 120 — 48 % af bogen!');
     await helpers.waitForText(page, `.reading[data-id="${id}"] .reading__progress`, '48 %');
+    assert.deepEqual(await order(), before, 'kortene byttede plads, da bogmærket blev flyttet');
 
     // Helt ned i lageret og op på serveren.
     const state = await tools.state(page, helpers);

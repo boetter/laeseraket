@@ -13,35 +13,7 @@ export function compactNumber(n) {
   return `${thousands.toLocaleString('da-DK', { maximumFractionDigits: 1 })}k`;
 }
 
-// Medaljens fremskridt i ord, som et barn kan læse. badge = readerStats(...).badges[i]
-export function badgeProgressText(badge) {
-  if (badge.earned) return 'Opnået! 🎉';
-  const { current, target } = badge.progress;
-  switch (badge.id) {
-    case 'first':
-    case 'books5':
-    case 'books10':
-      return `${fmt(current)} af ${plural(target, 'bog', 'bøger')}`;
-    case 'pages1000':
-    case 'pages2500':
-    case 'goal':
-    case 'bonus':
-      return `${fmt(current)} af ${fmt(target)} sider — ${fmt(target - current)} sider tilbage`;
-    case 'big300':
-    case 'big500':
-      return current > 0
-        ? `Din tykkeste bog har ${fmt(current)} sider. Find en på ${fmt(target)} sider eller mere`
-        : `Ingen bøger endnu. Find en på ${fmt(target)} sider eller mere`;
-    case 'bookworm':
-      return `${fmt(current)} af ${plural(target, 'bog', 'bøger')} på én måned`;
-    case 'shelf3':
-      return `${fmt(current)} af ${plural(target, 'bog', 'bøger')} på din boghylde`;
-    case 'finisher':
-      return 'Læs en bog færdig, som står på din boghylde';
-    default:
-      return `${fmt(current)} af ${fmt(target)}`;
-  }
-}
+export { badgeProgressText } from './badge-text.js';
 
 // Søjlerne i "Sider pr. måned". months = monthlyPages(state); now = 'YYYY-MM' for i dag.
 // Skalaen er den højeste af (største måned, planen), så plan-linjen altid er inde i diagrammet.

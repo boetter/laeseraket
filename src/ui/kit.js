@@ -35,7 +35,13 @@ export function fit(title) {
   return clamp(9 / longest, .62, 1);
 }
 
-const spineThickness = pages => Math.round(clamp(10 + pages * .085, 18, 64));
+// Selv en tynd børnebog skal have en ryg, man kan læse og ramme: mindst 30 px — og 34 px,
+// når det er en finger og ikke en mus, der skal ramme (samme regel som @media (pointer: coarse)).
+const fingers = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+export const spineThickness = (pages, coarse = fingers()) => Math.round(clamp(10 + pages * .085, coarse ? 34 : 30, 64));
+// Under denne tykkelse er der kun plads til én linje titel; den forkortes med "…" i stedet for at
+// brække ud i en kolonne nummer to, som ryggen alligevel skærer væk.
+const ONE_LINE_BELOW = 44;
 const bookThickness = pages => Math.round(clamp(10 + pages * .07, 18, 60));
 
 /* ---------- små dele ---------- */
@@ -191,7 +197,7 @@ export function cover(book, { size = '', wish = false, onClick = null, label = '
 export function spine(book, { onClick = null, label = '' } = {}) {
   const { hue, tall } = look(book.title);
   const thickness = spineThickness(book.pages);
-  const classes = `spine${thickness < 30 ? ' spine--thin' : ''}`;
+  const classes = `spine${thickness < ONE_LINE_BELOW ? ' spine--thin' : ''}`;
   const children = [el('span', { class: 'spine__title' }, book.title), book.emoji ? el('span', { class: 'spine__sticker', 'aria-hidden': 'true' }, book.emoji) : null];
   const text = label || `${book.title}, ${fmt(book.pages)} sider`;
   const node = onClick
@@ -234,35 +240,43 @@ export function book3d(book, { sway = false } = {}) {
 
 /* ---------- reolen ---------- */
 
-const ROW_PADDING = 52;   // .shelf__row: 22px til venstre + 30px til højre
 const SPINE_GAP = 2;
 const SPINE_DEPTH = 13;   // den skrå forside, der stikker ud til højre for sidste ryg
-const COVER_WIDTH = 104;  // 92px bred + 12px dybde
-const COVER_GAP = 10;
+// To størrelser: på en smal hylde (telefonen) bliver bøgerne og kanterne lidt mindre, så der kan
+// stå tre ønskebøger på hver hylde i stedet for to. Tallene skal passe med css/kit.css (.shelf--compact).
+const SIZES = {
+  wide: { padding: 52, cover: 104, coverGap: 10 },     // .shelf__row: 22 + 30 px; omslag 92 + 12 px dybde
+  compact: { padding: 34, cover: 84, coverGap: 8 }     // 14 + 20 px; omslag 74 + 10 px dybde
+};
+const COMPACT_BELOW = 520;
 
 // Fordeler bøgerne på så mange hylder, der skal til — bredden måles, så reolen passer
 // til både telefon og stor skærm. Hver hylde er en række + en hyldeplade.
-// nodes: elementer fra spine() eller cover(). covers: true for forside-ud-rækker.
+// nodes: elementer fra spine() eller cover(); andre elementer kan angive deres bredde i data-width.
+// covers: true for forside-ud-rækker. label: tekst eller elementer til skiltet under hylden.
 export function shelfRows(nodes, { covers = false, label = '', empty = '' } = {}) {
   const host = el('div', { class: 'shelf' });
-  const widthOf = node => covers ? COVER_WIDTH : Number(node.dataset.width) || 30;
-  const gap = covers ? COVER_GAP : SPINE_GAP;
   let lastSignature = null;
 
   function layout(width) {
-    const room = Math.max(120, width - ROW_PADDING - (covers ? 0 : SPINE_DEPTH));
+    const compact = width < COMPACT_BELOW;
+    const size = compact ? SIZES.compact : SIZES.wide;
+    const widthOf = node => Number(node.dataset.width) || (covers ? size.cover : 30);
+    const gap = covers ? size.coverGap : SPINE_GAP;
+    const room = Math.max(120, width - size.padding - (covers ? 0 : SPINE_DEPTH));
     const rows = [[]];
     let used = 0;
     for (const node of nodes) {
-      const size = widthOf(node);
-      if (rows.at(-1).length && used + gap + size > room) { rows.push([]); used = 0; }
-      used += (rows.at(-1).length ? gap : 0) + size;
+      const wide = widthOf(node);
+      if (rows.at(-1).length && used + gap + wide > room) { rows.push([]); used = 0; }
+      used += (rows.at(-1).length ? gap : 0) + wide;
       rows.at(-1).push(node);
     }
     // Byg kun om, når fordelingen faktisk ændrer sig, så fokus og hover ikke forstyrres.
-    const signature = rows.map(row => row.length).join(',');
+    const signature = `${compact}:${rows.map(row => row.length).join(',')}`;
     if (signature === lastSignature) return;
     lastSignature = signature;
+    host.classList.toggle('shelf--compact', compact);
     const parts = [];
     rows.forEach((row, index) => {
       const content = row.length ? row : [el('p', { class: 'shelf__empty' }, empty)];

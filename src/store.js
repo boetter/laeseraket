@@ -1,8 +1,29 @@
-import { STORAGE_KEY } from './config.js';
+import { READERS, STORAGE_KEY } from './config.js';
 import { applyOperation, mergeStates, sanitizeState } from './state.js';
-import { loadLocal, loadOutbox, loadRejected, queue, runSyncPass, saveLocal } from './sync.js';
+import { countRejected, loadLocal, loadOutbox, queue, runSyncPass, saveLocal } from './sync.js';
 
 const LOCAL_FIELDS = ['muted', 'celebrated'];
+
+// Hver posts version som id → updatedAt. Enhedens egne felter (lyd, viste milepæle) er ikke med.
+function versions(state) {
+  const map = new Map();
+  for (const book of state.books) map.set(`book:${book.id}`, book.updatedAt);
+  for (const item of state.shelf) map.set(`shelf:${item.id}`, item.updatedAt);
+  for (const { id } of READERS) {
+    if (state.profiles[id]) map.set(`profile:${id}`, state.profiles[id].updatedAt);
+  }
+  if (state.prizeUpdatedAt) map.set('prize', state.prizeUpdatedAt);
+  return map;
+}
+
+// Har ours en post (eller en nyere version af en), som theirs mangler?
+function hasMoreThan(ours, theirs) {
+  const known = versions(theirs);
+  for (const [key, version] of versions(ours)) {
+    if (!known.has(key) || known.get(key) < version) return true;
+  }
+  return false;
+}
 
 /**
  * Den eneste ejer af appens tilstand. Alle ændringer går gennem commit(), og
@@ -14,7 +35,9 @@ export function createStore({
   onStatus = () => {},
   fetch = globalThis.fetch,
   storage = globalThis.localStorage,
-  events = globalThis
+  events = globalThis,
+  timeoutMs,
+  now
 } = {}) {
   let state = loadLocal(storage);
   let destroyed = false;
@@ -26,21 +49,30 @@ export function createStore({
   let completed = 0;
   let running = null;
   const waiters = [];
+  // Versioner, serveren har kvitteret for i denne session (se HEAL_GRACE_MS i sync.js).
+  const recent = new Map();
 
+  // unrecorded: afvisninger fra seneste runde, som lageret ikke kunne gemme. De tæller med.
   const status = () => ({
     phase: lastStatus.phase,
     pending: loadOutbox(storage).length,
-    rejected: loadRejected(storage).length,
+    rejected: countRejected(storage) + (lastStatus.unrecorded || 0),
     healed: lastStatus.healed,
     lastSync: lastStatus.lastSync
   });
 
+  // En visning, der fejler, må aldrig stoppe synkroniseringen eller en gemning.
   const notifyChange = () => {
-    if (!destroyed) onChange(state);
+    if (destroyed) return;
+    try {
+      onChange(state);
+    } catch (error) {
+      console.error('Visningen kunne ikke opdateres:', error);
+    }
   };
 
   const setStatus = next => {
-    lastStatus = { ...lastStatus, ...next, lastSync: next.lastSync ?? lastStatus.lastSync };
+    lastStatus = { ...lastStatus, ...next, unrecorded: next.unrecorded || 0, lastSync: next.lastSync ?? lastStatus.lastSync };
     if (destroyed) return;
     try {
       onStatus(status());
@@ -58,10 +90,15 @@ export function createStore({
     if (!operations.length) return state;
     let next = state;
     for (const operation of operations) next = applyOperation(next, operation);
-    // Tilstanden gemmes før udbakken: går det galt midt imellem, findes posten
-    // lokalt, og helingen sender den op ved næste runde.
+    // Tilstanden gemmes før udbakken. Kan tilstanden ikke gemmes, ændres intet, og fejlen
+    // går videre til kalderen. Kan udbakken ikke gemmes bagefter, er ændringen alligevel gemt:
+    // posten ligger i den lokale tilstand, og helingen sender den op ved næste vellykkede runde.
     saveLocal(next, storage);
-    for (const operation of operations) queue(operation, storage);
+    try {
+      for (const operation of operations) queue(operation, storage);
+    } catch (error) {
+      console.error('Udbakken kunne ikke gemmes — ændringen sendes op ved næste synkronisering:', error);
+    }
     state = next;
     notifyChange();
     return state;
@@ -89,7 +126,10 @@ export function createStore({
           saveLocal(state, storage);
           notifyChange();
         },
-        onStatus: setStatus
+        onStatus: setStatus,
+        recent,
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        ...(now === undefined ? {} : { now })
       });
     } catch {
       setStatus({ phase: 'offline', healed: 0 });
@@ -120,16 +160,28 @@ export function createStore({
   }
 
   // En anden fane har gemt: flet dens tilstand ind i vores, så ingen af dem overskriver den anden.
+  // Den gamle app (uden boghylde og profiler) gemmer hele sin tilstand oven i vores. Mangler den
+  // gemte udgave noget, som vi har, skrives den flettede tilstand tilbage — ellers ville en
+  // hyldebog, der endnu ikke er sendt op, kun findes i denne fanes hukommelse. Har den gemte udgave
+  // allerede alt, skrives intet, så to nye faner ikke skriver frem og tilbage i det uendelige.
   function onStorage(event) {
     if (destroyed || !event) return;
     if (event.key !== STORAGE_KEY || !event.newValue) return;
-    let parsed;
+    let incoming;
     try {
-      parsed = JSON.parse(event.newValue);
+      incoming = sanitizeState(JSON.parse(event.newValue));
     } catch {
       return;
     }
-    state = mergeStates(state, sanitizeState(parsed));
+    state = mergeStates(state, incoming);
+    if (hasMoreThan(state, incoming)) {
+      try {
+        // Lyd er et valg for hele enheden: den anden fanes valg bevares på disken.
+        saveLocal({ ...state, muted: incoming.muted }, storage);
+      } catch (error) {
+        console.error('Den flettede tilstand kunne ikke gemmes:', error);
+      }
+    }
     notifyChange();
   }
 

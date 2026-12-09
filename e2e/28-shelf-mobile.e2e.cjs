@@ -61,6 +61,17 @@ module.exports = {
       assert.ok(box.width >= 44 && box.height >= 44, `${selector} er kun ${box.width} × ${box.height}`);
     }
 
+    // Kompakte "Læser nu"-kort, tre ønskebøger på en hylde, og ryge man kan ramme med en finger.
+    await page.evaluate(() => scrollTo(0, 0));
+    const layout = await page.evaluate(() => ({
+      cards: [...document.querySelectorAll('.reading')].map(card => card.getBoundingClientRect().height),
+      firstRow: document.querySelector('.shelf__row--covers').children.length,
+      spines: [...document.querySelectorAll('.spine')].map(node => node.getBoundingClientRect().width)
+    }));
+    for (const height of layout.cards) assert.ok(height <= 330, `et "Læser nu"-kort er ${height} px højt`);
+    assert.equal(layout.firstRow, 3, 'tre ønskebøger på den første hylde');
+    assert.ok(Math.min(...layout.spines) >= 34, `den tyndeste ryg er ${Math.min(...layout.spines)} px`);
+
     // Lange titler og ukendt sidetal hos Marie.
     await page.evaluate(() => { location.hash = '#shelf/marie'; });
     await helpers.waitForText(page, '.profile__name', 'Marie');

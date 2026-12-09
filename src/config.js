@@ -15,6 +15,9 @@ export const AVATARS = ['🦊', '🐼', '🦄', '🐯', '🐸', '🐙', '🦖', 
 export const REJECTED_KEY = 'familielaeseraket-rejected-v2';
 export const BACKUP_KEY = 'familielaeseraket-v2-backup-foer-boghylde';
 export const UI_KEY = 'familielaeseraket-ui-v1';
+// Den største operation serveren tager imod (bytes som UTF-8 JSON). Klienten bruger samme grænse,
+// så den aldrig gemmer en ændring, som serveren altid vil afvise.
+export const MAX_OPERATION_BYTES = 16_384;
 
 // Rangstigen går efter færdiglæste sider, så der altid er et næste trin inden for rækkevidde.
 export const RANKS = [

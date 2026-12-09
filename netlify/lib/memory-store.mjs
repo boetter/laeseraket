@@ -23,6 +23,8 @@ export function createMemoryBlobs({ seed } = {}) {
   // storeName -> Map(key -> { text, etag })
   const stores = new Map();
   const failures = [];
+  // Hvert kald som { store, method, key } — så tests kan tælle, hvor mange blobs en GET læser.
+  const calls = [];
   let etagCounter = 0;
 
   const bucket = name => {
@@ -30,12 +32,13 @@ export function createMemoryBlobs({ seed } = {}) {
     return stores.get(name);
   };
 
-  const write = (name, key, value) => {
+  const writeText = (name, key, text) => {
     etagCounter += 1;
     const etag = `"mem-${etagCounter}"`;
-    bucket(name).set(key, { text: JSON.stringify(value), etag });
+    bucket(name).set(key, { text, etag });
     return etag;
   };
+  const write = (name, key, value) => writeText(name, key, JSON.stringify(value));
 
   // failNext(method, error) får næste kald af metoden (på en vilkårlig store) til at fejle.
   const maybeFail = method => {
@@ -57,6 +60,7 @@ export function createMemoryBlobs({ seed } = {}) {
     validateStoreName(name);
     return {
       async get(key, { type } = {}) {
+        calls.push({ store: name, method: 'get', key });
         maybeFail('get');
         const entry = bucket(name).get(key);
         if (!entry) return null;
@@ -65,6 +69,7 @@ export function createMemoryBlobs({ seed } = {}) {
         throw new Error(`Hukommelses-store understøtter ikke type '${type}'`);
       },
       async setJSON(key, value, options = {}) {
+        calls.push({ store: name, method: 'setJSON', key });
         maybeFail('setJSON');
         validateKey(key);
         if ('onlyIfMatch' in options && 'onlyIfNew' in options) {
@@ -79,7 +84,18 @@ export function createMemoryBlobs({ seed } = {}) {
         const etag = write(name, key, value);
         return { etag, modified: true };
       },
+      // Rå tekst, som set() hos Netlify. Bruges i tests til data, som JSON.stringify ikke selv kan skrive
+      // (fx en operation, der er så dybt indlejret, at den sprænger stakken).
+      async set(key, text) {
+        calls.push({ store: name, method: 'set', key });
+        maybeFail('set');
+        validateKey(key);
+        if (typeof text !== 'string') throw new Error('Hukommelses-store: set() tager kun tekst');
+        const etag = writeText(name, key, text);
+        return { etag, modified: true };
+      },
       async list({ prefix = '' } = {}) {
+        calls.push({ store: name, method: 'list', key: prefix });
         maybeFail('list');
         const blobs = [...bucket(name).entries()]
           .filter(([key]) => key.startsWith(prefix))
@@ -88,6 +104,7 @@ export function createMemoryBlobs({ seed } = {}) {
         return { blobs, directories: [] };
       },
       async delete(key) {
+        calls.push({ store: name, method: 'delete', key });
         maybeFail('delete');
         bucket(name).delete(key);
       }
@@ -115,5 +132,5 @@ export function createMemoryBlobs({ seed } = {}) {
   };
 
   loadSeed();
-  return { getStore, dump, reset, failNext };
+  return { getStore, dump, reset, failNext, calls };
 }

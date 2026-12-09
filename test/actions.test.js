@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OUTBOX_KEY, STORAGE_KEY } from '../src/config.js';
+import { MAX_OPERATION_BYTES, OUTBOX_KEY, STORAGE_KEY } from '../src/config.js';
 import { LEGACY_PRIZE_TIME } from '../src/legacy.js';
-import { mergeStates, sanitizeState, validateOperation, visibleBooks, visibleShelf } from '../src/state.js';
+import { mergeStates, operationFits, sanitizeState, validateOperation, visibleBooks, visibleShelf } from '../src/state.js';
 import { createStore } from '../src/store.js';
 import { createActions, importOperations, importPlan, stampAfter } from '../src/ui/actions.js';
 import { expected, familyState } from '../fixtures/family.js';
@@ -446,4 +446,51 @@ test('en præmie fra version 1 i en importfil overskriver ikke familiens præmie
   actions.setPrize('En tur i Legoland');
   assert.equal(actions.importData({ books: [], prize: 'Gammel præmie', prizeUpdatedAt: LEGACY_PRIZE_TIME }).imported, 0);
   assert.equal(store.getState().prize, 'En tur i Legoland');
+});
+
+/* ---------- størrelsesgrænsen ---------- */
+
+const bytes = value => new TextEncoder().encode(JSON.stringify(value)).length;
+
+test('operationFits måler bytes som UTF-8 JSON mod den fælles grænse', () => {
+  const base = { operationId: 'x', padding: '' };
+  const room = MAX_OPERATION_BYTES - bytes(base);
+  assert.equal(operationFits({ ...base, padding: 'x'.repeat(room) }), true, 'præcis på grænsen');
+  assert.equal(operationFits({ ...base, padding: 'x'.repeat(room + 1) }), false);
+  // Et emoji fylder fire bytes, men kun to tegn.
+  assert.equal(operationFits({ ...base, padding: '🚀'.repeat(Math.ceil(room / 4) + 1) }), false);
+  const circular = {};
+  circular.self = circular;
+  assert.equal(operationFits(circular), false);
+});
+
+// En bog, som en ældre eller fremtidig enhed har gemt med et stort ukendt felt: gyldig, men for stor.
+const hugeBook = (id = '44444444-4444-4444-8444-444444444444') => ({
+  id, ...BOOK, createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', deletedAt: null, ekstra: 'x'.repeat(MAX_OPERATION_BYTES)
+});
+
+test('en ændring, der er for stor til serveren, gemmes ikke', () => {
+  const { store, actions, outbox } = device({ books: [hugeBook()] });
+  assert.equal(store.getState().books.length, 1, 'bogen er gyldig og vises');
+  const result = actions.editBook(hugeBook().id, { ...BOOK, pages: 120 });
+  assert.deepEqual(result, { ok: false, error: 'Ændringen er for stor til at blive gemt.' });
+  assert.equal(outbox().length, 0);
+  assert.equal(store.getState().books[0].pages, BOOK.pages, 'intet er ændret');
+});
+
+test('en for stor post i en importfil tælles som ugyldig og blokerer ikke resten', () => {
+  const { store, actions, outbox } = device();
+  const good = { id: '22222222-2222-4222-8222-222222222222', ...BOOK, createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', deletedAt: null };
+  const bigItem = { id: '55555555-5555-4555-8555-555555555555', reader: 'hugo', status: 'wish', title: 'Stor', author: '', pages: 0, progress: 0, note: '',
+    createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', startedAt: null, finishedAt: null, deletedAt: null, ekstra: 'x'.repeat(MAX_OPERATION_BYTES) };
+  const candidate = { books: [good, hugeBook()], shelf: [bigItem] };
+  const plan = actions.previewImport(candidate);
+  assert.deepEqual([plan.books.total, plan.books.valid, plan.books.fresh.length], [2, 1, 1]);
+  assert.deepEqual([plan.shelf.total, plan.shelf.valid, plan.shelf.fresh.length], [1, 0, 0]);
+  const result = actions.importData(candidate);
+  assert.equal(result.ok, true);
+  assert.equal(result.imported, 1);
+  assert.deepEqual(store.getState().books.map(book => book.id), [good.id]);
+  assert.equal(outbox().length, 1);
+  for (const operation of outbox()) assert.equal(operationFits(operation), true);
 });

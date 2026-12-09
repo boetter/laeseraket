@@ -9,10 +9,14 @@ import { el, fmt, plural } from './dom.js';
 import { avatar, book3d, cover, medal, rankBadge, readerPick, shelfRows, spine, tube } from './kit.js';
 import { openBookDetail } from './sheets.js';
 import { openAddSheet, openAvatarSheet, openBookmarkSheet, openEditSheet, openFinishSheet, openMedalSheet, openMoreSheet, openWishSheet } from './shelf-sheets.js';
-import { pickReader, progressWords, rankLine, signatures } from './shelf-words.js';
+import { countStep, percentOf, pickReader, progressWords, rankLine, readingOrder, signatures } from './shelf-words.js';
 
 const avatarsOf = state => Object.fromEntries(Object.entries(state.profiles || {}).map(([id, profile]) => [id, profile.avatar]));
 const books = count => plural(count, 'bog', 'bøger');
+const COUNT_MS = 1200;   // lige så længe som væsken i røret er om at stige (css/kit.css .tube)
+
+// Hyldens messingskilt: et ikon og en kort tekst.
+const plate = (icon, text) => [el('span', { class: 'shelf__icon', 'aria-hidden': 'true' }, icon), text];
 
 // Knapper får en fast nøgle, så fokus kan sættes tilbage på "den samme" knap, når en del bygges om.
 const keyed = (node, key) => {
@@ -25,6 +29,9 @@ export function mountShelf(root, ctx) {
   let stats = null;
   let seen = {};
   const shares = new Map();   // hvad hvert rør viste sidst — så væsken stiger derfra
+  const marks = new Map();    // hvor hvert bogmærke stod sidst — så tallene tæller derfra
+  let shown = null;           // id'erne på "Læser nu", sidst delen blev bygget (null: endnu ikke vist)
+  let arrived = new Set();    // bøger, der lige er kommet i gang på denne enhed — de hopper ind
   const slots = {
     head: el('div', { class: 'shelf-head' }),
     profile: el('div', { class: 'shelf-slot' }),
@@ -36,10 +43,25 @@ export function mountShelf(root, ctx) {
 
   // Et rør, der husker sin sidste værdi. I still-tilstand og med reduceret bevægelse står det bare.
   function liquid(key, share, options = {}) {
-    const calm = ctx.still || ctx.reducedMotion();
     const before = shares.has(key) ? shares.get(key) : 0;
     shares.set(key, share);
-    return tube(share, { ...options, from: calm ? null : before });
+    return tube(share, { ...options, from: calm() ? null : before });
+  }
+
+  const calm = () => ctx.still || ctx.reducedMotion();
+
+  // Tallene ved røret tæller med, mens væsken stiger: "Side 121" og "76 %".
+  function countUp(node, from, to, format) {
+    node.textContent = format(to);
+    if (calm() || from === to) return;
+    const start = performance.now();
+    node.textContent = format(from);
+    const tick = now => {
+      const t = (now - start) / COUNT_MS;
+      node.textContent = format(countStep(from, to, t));
+      if (t < 1 && node.isConnected) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 
   function replace(slot, nodes) {
@@ -52,7 +74,7 @@ export function mountShelf(root, ctx) {
 
   /* ---------- dele ---------- */
 
-  function renderHead(state) {
+  function renderHead({ state }) {
     const pick = readerPick({
       value: reader,
       avatars: avatarsOf(state),
@@ -86,6 +108,24 @@ export function mountShelf(root, ctx) {
     ]));
   }
 
+  // Fremdriften: "Side 121 af 160" og "76 %", der tæller op fra der, hvor bogmærket stod før.
+  function progressLine(item, words) {
+    if (!words.known || item.progress <= 0) {
+      return el('div', { class: 'reading__progress' }, [
+        el('span', {}, [el('b', {}, words.strong), words.rest]),
+        words.known
+          ? el('span', {}, words.percent)
+          : keyed(el('button', { type: 'button', class: 'linklike shelf-unknown', 'aria-label': `Sidetal ukendt — skriv sidetallet for ${item.title}`, onClick: () => openEditSheet(ctx, item.id) }, 'Sidetal ukendt'), `unknown:${item.id}`)
+      ]);
+    }
+    const before = marks.has(item.id) ? marks.get(item.id) : 0;
+    const page = el('b');
+    const percent = el('span');
+    countUp(page, before, item.progress, n => `Side ${fmt(n)}`);
+    countUp(percent, percentOf(before, item.pages), percentOf(item.progress, item.pages), n => `${n} %`);
+    return el('div', { class: 'reading__progress' }, [el('span', {}, [page, words.rest]), percent]);
+  }
+
   function readingCard(item, index) {
     const words = progressWords(item);
     const label = words.known ? `${words.strong}${words.rest} · ${words.percent}` : words.strong;
@@ -96,26 +136,28 @@ export function mountShelf(root, ctx) {
         el('h3', { class: 'reading__title' }, item.title),
         item.author ? el('p', { class: 'reading__author' }, item.author) : null,
         item.note ? el('p', { class: 'reading__note' }, `“${item.note}”`) : null,
-        el('div', { class: 'reading__progress' }, [
-          el('span', {}, [el('b', {}, words.strong), words.rest]),
-          words.known
-            ? el('span', {}, words.percent)
-            : keyed(el('button', { type: 'button', class: 'linklike shelf-unknown', 'aria-label': `Sidetal ukendt — skriv sidetallet for ${item.title}`, onClick: () => openEditSheet(ctx, item.id) }, 'Sidetal ukendt'), `unknown:${item.id}`)
-        ]),
-        words.known ? liquid(`item:${item.id}`, words.share, { label }) : null,
-        el('div', { class: 'reading__actions' }, [
-          keyed(el('button', { type: 'button', class: 'btn btn--gold', onClick: () => openBookmarkSheet(ctx, item.id) }, '🔖 Flyt bogmærket'), `mark:${item.id}`),
-          keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openFinishSheet(ctx, item.id) }, 'Færdig! 🚀'), `finish:${item.id}`)
-        ])
+        progressLine(item, words),
+        words.known ? liquid(`item:${item.id}`, words.share, { label }) : null
+      ]),
+      el('div', { class: 'reading__actions' }, [
+        keyed(el('button', { type: 'button', class: 'btn btn--gold', onClick: () => openBookmarkSheet(ctx, item.id) }, '🔖 Flyt bogmærket'), `mark:${item.id}`),
+        keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openFinishSheet(ctx, item.id) }, 'Færdig! 🚀'), `finish:${item.id}`)
       ]),
       keyed(el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--small reading__more shelf-more', 'aria-label': `Mere om ${item.title}`, onClick: () => openMoreSheet(ctx, item.id) }, '⋯'), `more:${item.id}`)
     ]);
     card.dataset.id = item.id;
+    marks.set(item.id, item.progress);
+    if (arrived.has(item.id) && !calm()) card.classList.add('reading--new');
     return card;
   }
 
-  function renderReading() {
+  // local: ændringen blev lavet på denne enhed lige nu (ikke hentet ved synk).
+  function renderReading({ local }) {
     const list = stats.reading;
+    // En bog, man lige er gået i gang med (fx flyttet fra ønskehylden), hopper ind på sin plads —
+    // og siden ruller hen til den, for barnet står typisk nede ved ønskehylden. Kommer bogen fra en
+    // anden enhed ved synk, står den bare der: siden må aldrig hoppe af sig selv.
+    arrived = new Set(local && shown ? list.filter(item => !shown.has(item.id)).map(item => item.id) : []);
     const title = el('h2', { class: 'section-title' }, ['Læser nu', list.length ? el('small', {}, books(list.length)) : null]);
     if (!list.length) {
       replace(slots.reading, [title, el('div', { class: 'empty-state' }, [
@@ -124,9 +166,13 @@ export function mountShelf(root, ctx) {
         'Hvad skal du læse? Find en på ønskehylden eller tilføj en ny.',
         keyed(el('button', { type: 'button', class: 'btn btn--reader', onClick: () => openAddSheet(ctx, reader, 'reading') }, '＋ Jeg er gået i gang med en bog'), 'start')
       ])]);
+      shown = new Set();
       return;
     }
-    replace(slots.reading, [title, el('div', { class: `reading-list${list.length === 1 ? ' reading-list--single' : ''}` }, list.map(readingCard))]);
+    replace(slots.reading, [title, el('div', { class: 'reading-list' }, list.map(readingCard))]);
+    shown = new Set(list.map(item => item.id));
+    const first = list.find(item => arrived.has(item.id));
+    if (first) slots.reading.querySelector(`[data-id="${CSS.escape(first.id)}"]`).scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
   }
 
   function renderWish() {
@@ -136,7 +182,9 @@ export function mountShelf(root, ctx) {
       return keyed(node, `wish:${item.id}`);
     });
     const addTile = keyed(el('button', { type: 'button', class: 'cover cover--add', 'aria-label': 'Tilføj en bog, du vil læse', onClick: () => openAddSheet(ctx, reader, 'wish') }, el('span', { 'aria-hidden': 'true' }, [el('b', {}, '+'), 'Tilføj'])), 'add-wish');
-    replace(slots.wish, shelfRows([...covers, addTile], { covers: true, label: `Vil læse · ${books(stats.wish.length)}` }));
+    // En tom ønskehylde inviterer i stedet for at stå og gabe.
+    const invite = covers.length ? null : el('p', { class: 'shelf__invite', data: { width: '150' } }, [el('b', {}, 'Hvad vil du læse bagefter?'), ' Sæt dine ønsker her.']);
+    replace(slots.wish, shelfRows([...covers, addTile, invite].filter(Boolean), { covers: true, label: plate('⭐', stats.wish.length ? `Vil læse · ${books(stats.wish.length)}` : 'Vil læse') }));
   }
 
   function renderRead() {
@@ -146,19 +194,20 @@ export function mountShelf(root, ctx) {
       node.dataset.id = book.id;
       return keyed(node, `spine:${book.id}`);
     });
-    replace(slots.read, shelfRows(spines, { label: `Har læst · ${books(stats.books.length)} · ${fmt(stats.pages)} sider`, empty: 'Her lander dine bøger, når du har læst dem færdig.' }));
+    replace(slots.read, shelfRows(spines, { label: plate('✅', stats.books.length ? `Har læst · ${books(stats.books.length)} · ${fmt(stats.pages)} sider` : 'Har læst'), empty: 'Her kommer dine læste bøger til at stå.' }));
   }
 
   const RENDER = { head: renderHead, profile: renderProfile, reading: renderReading, wish: renderWish, read: renderRead };
 
-  function render(state) {
-    stats = readerStats(state, reader);
-    if (!stats) return;
+  function render(state, local = false) {
+    const fresh = readerStats(state, reader);
+    if (!fresh) return;
+    stats = { ...fresh, reading: readingOrder(fresh.reading) };
     root.className = `view reader-${reader}`;
     const next = signatures(stats, avatarsOf(state));
     for (const [part, draw] of Object.entries(RENDER)) {
       if (seen[part] === next[part]) continue;
-      draw(state);
+      draw({ state, local });
     }
     seen = next;
   }
@@ -166,13 +215,14 @@ export function mountShelf(root, ctx) {
   render(ctx.state());
 
   return {
-    update(state) {
-      render(state);
+    update(state, change) {
+      render(state, change?.local === true);
     },
     show(param) {
       const next = pickReader(param, ctx.prefs.get('reader'));
       if (next !== reader) {
         reader = next;
+        shown = null;   // en anden læsers bøger er ikke "nye" — de skal ikke hoppe ind
         render(ctx.state());
       }
       if (param === next && ctx.prefs.get('reader') !== next) ctx.prefs.set('reader', next);

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { BADGES, RANKS, READERS } from '../src/config.js';
 import { readerStats } from '../src/derive.js';
 import { createBook, createShelfItem, sanitizeState, stableUuid } from '../src/state.js';
-import { addFields, badgeProgressText, badgeShare, bookmarkMessage, isDuplicate, percentOf, pickReader, possessive, progressWords, rankLine, signatures, stepProgress, wholeNumber } from '../src/ui/shelf-words.js';
+import { spineThickness } from '../src/ui/kit.js';
+import { addFields, badgeProgressText, badgeShare, bookmarkMessage, countStep, isDuplicate, percentOf, pickReader, possessive, progressWords, rankLine, readingOrder, signatures, stepProgress, wholeNumber } from '../src/ui/shelf-words.js';
 
 const T0 = '2026-12-09T10:00:00.000Z';
 const badge = (id, current, target, earned = current >= target) => ({ id, earned, progress: { current, target } });
@@ -42,28 +43,7 @@ test('badgeProgressText: opnået siger det samme for alle medaljer', () => {
   for (const { id } of BADGES) assert.equal(badgeProgressText(badge(id, 1, 1, true)), 'Opnået! 🎉', id);
 });
 
-test('badgeProgressText: ord for hver medalje, der ikke er opnået endnu', () => {
-  const expected = {
-    first: [badge('first', 0, 1), '0 af 1 bog'],
-    books5: [badge('books5', 3, 5), '3 af 5 bøger'],
-    books10: [badge('books10', 7, 10), '7 af 10 bøger'],
-    pages1000: [badge('pages1000', 329, 1000), '329 af 1.000 sider'],
-    pages2500: [badge('pages2500', 1744, 2500), '1.744 af 2.500 sider'],
-    goal: [badge('goal', 4851, 5000), '4.851 af 5.000 sider'],
-    big300: [badge('big300', 212, 300), 'Tykkeste bog: 212 af 300 sider'],
-    big500: [badge('big500', 412, 500), 'Tykkeste bog: 412 af 500 sider'],
-    bookworm: [badge('bookworm', 2, 3), '2 af 3 bøger på én måned'],
-    shelf3: [badge('shelf3', 1, 3), '1 af 3 bøger på hylden'],
-    finisher: [badge('finisher', 0, 1), 'Ingen bog læst færdig fra hylden endnu'],
-    bonus: [badge('bonus', 4851, 7500), '4.851 af 7.500 sider']
-  };
-  assert.deepEqual(Object.keys(expected).sort(), BADGES.map(entry => entry.id).sort());
-  for (const [id, [input, text]] of Object.entries(expected)) assert.equal(badgeProgressText(input), text, id);
-});
-
-test('badgeProgressText: ingen tyk bog endnu', () => {
-  assert.equal(badgeProgressText(badge('big300', 0, 300)), 'Ingen bog læst færdig endnu');
-});
+// Ordlyden for hver medalje testes i test/stats-view.test.js — den bor ét sted (src/ui/badge-text.js).
 
 test('badgeProgressText passer til readerStats for en ny læser', () => {
   const stats = readerStats(sanitizeState({ books: [], shelf: [], profiles: {} }), 'alfred');
@@ -153,4 +133,35 @@ test('signatures: kun den del, der ændrer sig, får ny signatur', () => {
   // En anden læser giver nye signaturer overalt.
   const other = signatures(readerStats(base, 'marie'), {});
   for (const part of Object.keys(before)) assert.notEqual(other[part], before[part], part);
+});
+
+test('readingOrder: ældste bog først, så kortene ikke bytter plads, når bogmærket flyttes', () => {
+  const old = { id: 'b', createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z' };
+  const young = { id: 'a', createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-02T10:00:00.000Z' };
+  const twin = { id: 'c', createdAt: young.createdAt, updatedAt: T0 };
+  const list = [young, twin, old];
+  assert.deepEqual(readingOrder(list).map(item => item.id), ['b', 'a', 'c']);
+  assert.deepEqual(list.map(item => item.id), ['a', 'c', 'b'], 'listen fra readerStats røres ikke');
+});
+
+test('readingOrder: en bog fra ønskehylden stiller sig bagest, når den tages i brug', () => {
+  const wished = { id: 'w', createdAt: '2026-10-01T10:00:00.000Z', startedAt: '2026-12-09T09:00:00.000Z', updatedAt: T0 };
+  const current = { id: 'r', createdAt: '2026-11-01T10:00:00.000Z', startedAt: '2026-11-01T10:00:00.000Z', updatedAt: T0 };
+  const noStart = { id: 'n', createdAt: '2026-11-15T10:00:00.000Z', startedAt: null, updatedAt: T0 };
+  assert.deepEqual(readingOrder([wished, noStart, current]).map(item => item.id), ['r', 'n', 'w']);
+});
+
+test('countStep: tæller fra start til slut og bremser blødt op', () => {
+  assert.equal(countStep(18, 51, 0), 18);
+  assert.equal(countStep(18, 51, 1), 51);
+  assert.equal(countStep(18, 51, 2), 51);
+  assert.ok(countStep(18, 51, .5) > 18 + 33 / 2, 'mere end halvvejs efter halvdelen af tiden');
+  assert.equal(countStep(76, 40, 1), 40);
+});
+
+test('spineThickness: tynde bøger får en ryg, man kan læse og ramme', () => {
+  assert.equal(spineThickness(48, false), 30);
+  assert.equal(spineThickness(48, true), 34);
+  assert.equal(spineThickness(400, true), 44);
+  assert.equal(spineThickness(2000, false), 64);
 });

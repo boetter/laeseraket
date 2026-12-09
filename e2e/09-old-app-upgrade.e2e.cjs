@@ -41,6 +41,14 @@ module.exports = {
     await page.waitForSelector('.tab[data-view="shelf"]', { timeout: 15_000 });
     await helpers.waitForTotal(page, expected.total + 96);
     await helpers.waitForSynced(page);
+    // Familien bliver budt velkommen til den nye udgave og kan gå direkte til boghylderne.
+    const welcome = page.locator('dialog.sheet--welcome');
+    await welcome.waitFor({ timeout: 10_000 });
+    assert.match(await welcome.locator('.sheet__lead').textContent(), new RegExp(`${expected.bookCount + 1} bøger`));
+    await welcome.getByRole('button', { name: /Se boghylderne/ }).click();
+    await page.waitForSelector('#shelf:not([hidden])');
+    await page.locator('.tab[data-view="home"]').click();
+    await page.waitForSelector('#home:not([hidden])');
 
     // Den ventende bog er sendt, og udbakken er tom.
     await helpers.waitUntil(async () => (await helpers.readStorage(page, KEYS.outbox)) === '[]', 'udbakken blev aldrig tom');

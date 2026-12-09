@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
-import { handleOperations, handleState, MAX_BYTES, READ_CONCURRENCY, STORE_NAME } from '../netlify/lib/handlers.mjs';
+import { handleOperations, handleState, MAX_BYTES, MAX_DEPTH, READ_CONCURRENCY, STORE_NAME, tooDeep } from '../netlify/lib/handlers.mjs';
+import { MAX_OPERATION_BYTES } from '../src/config.js';
 import { createMemoryBlobs } from '../netlify/lib/memory-store.mjs';
 import { createShelfItem, finishShelfItem, mergeOperations, stableUuid } from '../src/state.js';
 import { LEGACY_BLOB_KEY, LEGACY_STORE, migrateLegacyState } from '../src/legacy.js';
@@ -181,8 +182,12 @@ test('GET state folder loggen oven på den migrerede v1-base', async () => {
 
 test('GET state uden data og med en v1-store der fejler giver en tom tilstand', async () => {
   const blobs = createMemoryBlobs({ seed: { [LEGACY_STORE]: { [LEGACY_BLOB_KEY]: { books: [{ id: 1, t: 'x', p: 1, r: 'hugo' }] } } } });
-  blobs.failNext('get');
-  const state = await readState(blobs);
+  // Fejlen rammes målrettet på v1-storen: GET læser nu også pakken, så "næste get" er ikke længere v1-basen.
+  const getStore = name => {
+    const store = blobs.getStore(name);
+    return name === LEGACY_STORE ? { ...store, get: async () => { throw new Error('Simuleret fejl i v1-storen'); } } : store;
+  };
+  const state = await (await handleState(getState(), { getStore })).json();
   assert.deepEqual(state, { books: [], shelf: [], profiles: {}, prize: '', prizeUpdatedAt: '', celebrated: [], muted: false });
 });
 
@@ -327,4 +332,64 @@ test('den frosne klient synkroniserer mod den nye server uden at miste noget', a
   const server = await readState(blobs);
   assert.equal(totals(server.books).total, 9673 + 120);
   assert.equal(server.shelf.length, 1);
+});
+
+/* ---------- dybt indlejrede operationer ---------- */
+
+// En gyldig bog-operation med ekstra data indlejret, så operationen i alt er `depth` niveauer dyb
+// (operationen selv er niveau 1, bogen niveau 2).
+function nested(depth, id = 'dyb') {
+  let extra = { bund: true };
+  for (let level = 3; level < depth; level++) extra = { videre: extra };
+  return { ...upsert, operationId: stableUuid(`op-${id}-${depth}`), book: { ...book, id: stableUuid(`bog-${id}-${depth}`), ekstra: extra } };
+}
+
+test('grænsen for operationer bor ét sted', () => {
+  assert.equal(MAX_BYTES, MAX_OPERATION_BYTES);
+  assert.equal(MAX_OPERATION_BYTES, 16_384);
+});
+
+test('tooDeep tæller niveauer uden rekursion og stopper ved grænsen', () => {
+  assert.equal(MAX_DEPTH, 8);
+  assert.equal(tooDeep(nested(8)), false);
+  assert.equal(tooDeep(nested(9)), true);
+  assert.equal(tooDeep(null), false);
+  assert.equal(tooDeep('tekst'), false);
+  assert.equal(tooDeep([[[[[[[[1]]]]]]]]), false, 'otte lister i hinanden');
+  assert.equal(tooDeep([[[[[[[[[1]]]]]]]]]), true, 'ni lister i hinanden');
+  let deep = {};
+  for (let level = 0; level < 200_000; level++) deep = { a: deep };
+  assert.equal(tooDeep(deep), true, 'en meget dyb værdi vælter ikke tjekket');
+});
+
+test('en operation dybere end 8 niveauer afvises med 422, før den valideres — 8 niveauer er fint', async () => {
+  const blobs = createMemoryBlobs();
+  const deps = { getStore: blobs.getStore, now: FIXED_NOW };
+  const deep = await handleOperations(post(nested(9)), deps);
+  assert.equal(deep.status, 422);
+  assert.deepEqual(await deep.json(), { error: 'Operationen er for dybt indlejret' });
+  // Også selv om resten af operationen er ugyldig: dybden tjekkes først.
+  const deepAndBroken = await handleOperations(post({ ...nested(9), operationId: 'x' }), deps);
+  assert.deepEqual(await deepAndBroken.json(), { error: 'Operationen er for dybt indlejret' });
+  assert.deepEqual(blobs.dump(), {});
+  const fine = await handleOperations(post(nested(8)), deps);
+  assert.equal(fine.status, 201);
+  const state = await readState(blobs);
+  assert.deepEqual(state.books[0].ekstra, nested(8).book.ekstra, 'ukendte felter bevares');
+});
+
+test('én forgiftet, meget dyb operation i lageret tager ikke familiens logbog med i faldet', async () => {
+  const blobs = createMemoryBlobs();
+  for (const operation of familyOperations) await send(blobs, operation);
+  // JSON.stringify kan ikke selv skrive så dyb en værdi, så teksten bygges i hånden og gemmes rå.
+  const poison = { ...upsert, operationId: stableUuid('gift'), book: { ...book, id: stableUuid('gift-bog') } };
+  const text = JSON.stringify(poison).replace(/}$/, `,"ekstra":${'{"videre":'.repeat(5000)}1${'}'.repeat(5000)}}`);
+  await blobs.getStore(STORE_NAME).set(`operations/${poison.operationId}`, text);
+  assert.equal(tooDeep(JSON.parse(text)), true);
+  const response = await handleState(getState(), { getStore: blobs.getStore });
+  assert.equal(response.status, 200);
+  const state = await response.json();
+  assert.equal(state.books.length, 29);
+  assert.deepEqual(totals(state.books), expected);
+  assert.ok(!state.books.some(entry => entry.id === poison.book.id));
 });

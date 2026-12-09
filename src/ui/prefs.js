@@ -5,7 +5,8 @@ import { UI_KEY } from '../config.js';
 //   journeyMode  'auto' | '3d' | '2d' — hvordan rumrejsen vises
 //   seen         de bedrifter (milepæle, rang, medaljer) enheden allerede kender og ikke skal fejre igen
 //   primed       false, indtil enheden første gang har hentet familiens data (se main.js)
-const DEFAULTS = { reader: '', journeyMode: 'auto', seen: [], primed: false };
+//   welcomed     true, når enheden har set (eller ikke skal se) hilsenen om den nye udgave
+const DEFAULTS = { reader: '', journeyMode: 'auto', seen: [], primed: false, welcomed: false };
 
 export function createPrefs(storage = globalThis.localStorage) {
   let values = { ...DEFAULTS };

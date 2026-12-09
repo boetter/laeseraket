@@ -1,6 +1,6 @@
 import { READERS } from '../config.js';
 import { LEGACY_PRIZE_TIME } from '../legacy.js';
-import { createBook, createShelfItem, finishShelfItem, now, stableUuid, uuid, validBook, validProfile, validShelfItem, validateOperation } from '../state.js';
+import { createBook, createShelfItem, finishShelfItem, now, operationFits, stableUuid, uuid, validBook, validProfile, validShelfItem, validateOperation } from '../state.js';
 
 // Alle ændringer af familiens data går gennem denne fil — ingen visning bygger selv
 // operationer. Hver handling samler de operationer, ændringen består af, tjekker dem
@@ -31,8 +31,18 @@ const bookFields = fields => ({
   date: fields.date
 });
 
+// Samme id-opskrift som synkroniseringens "heling" (src/sync.js): den samme version af
+// den samme post giver samme operation på alle enheder, så en fil kan importeres igen
+// og igen uden at fylde serveren med kopier.
+const versionId = key => stableUuid(`heal:${key}`);
+
+const bookImport = book => ({ operationId: versionId(`book:${book.id}:${book.updatedAt}`), type: 'upsert', createdAt: book.updatedAt, book });
+const itemImport = item => ({ operationId: versionId(`shelf:${item.id}:${item.updatedAt}`), type: 'shelf', createdAt: item.updatedAt, item });
+
 // Hvilke poster i en importeret fil er nye eller nyere end dem, enheden har?
 // Kun dem bliver til operationer; resten ville alligevel tabe ved sammenfletningen.
+// En post, hvis operation er for stor til serveren, tælles som ugyldig: den ville aldrig
+// nå frem og ville kun ende på listen over afviste ændringer.
 export function importPlan(state, candidate) {
   const source = candidate && typeof candidate === 'object' ? candidate : {};
   const list = value => (Array.isArray(value) ? value : []);
@@ -47,8 +57,8 @@ export function importPlan(state, candidate) {
   };
   const books = list(source.books);
   const shelf = list(source.shelf);
-  const validBooks = books.filter(validBook);
-  const validShelf = shelf.filter(validShelfItem);
+  const validBooks = books.filter(book => validBook(book) && operationFits(bookImport(book)));
+  const validShelf = shelf.filter(item => validShelfItem(item) && operationFits(itemImport(item)));
   const profiles = [];
   for (const { id } of READERS) {
     const profile = source.profiles && Object.hasOwn(source.profiles, id) ? source.profiles[id] : null;
@@ -67,15 +77,10 @@ export function importPlan(state, candidate) {
   };
 }
 
-// Samme id-opskrift som synkroniseringens "heling" (src/sync.js): den samme version af
-// den samme post giver samme operation på alle enheder, så en fil kan importeres igen
-// og igen uden at fylde serveren med kopier.
-const versionId = key => stableUuid(`heal:${key}`);
-
 export function importOperations(plan) {
   const operations = [];
-  for (const book of plan.books.fresh) operations.push({ operationId: versionId(`book:${book.id}:${book.updatedAt}`), type: 'upsert', createdAt: book.updatedAt, book });
-  for (const item of plan.shelf.fresh) operations.push({ operationId: versionId(`shelf:${item.id}:${item.updatedAt}`), type: 'shelf', createdAt: item.updatedAt, item });
+  for (const book of plan.books.fresh) operations.push(bookImport(book));
+  for (const item of plan.shelf.fresh) operations.push(itemImport(item));
   for (const profile of plan.profiles) operations.push({ operationId: versionId(`profile:${profile.reader}:${profile.updatedAt}`), type: 'profile', createdAt: profile.updatedAt, ...profile });
   if (plan.prize) operations.push({ operationId: versionId(`prize::${plan.prize.updatedAt}`), type: 'settings', createdAt: plan.prize.updatedAt, ...plan.prize });
   return operations;
@@ -89,6 +94,8 @@ export function createActions(store) {
     for (const entry of operations) {
       const check = validateOperation(entry);
       if (!check.ok) return fail(check.error);
+      // Serveren tager ikke imod mere end MAX_OPERATION_BYTES; en større ændring ville sidde fast.
+      if (!operationFits(entry)) return fail('Ændringen er for stor til at blive gemt.');
     }
     try {
       store.commit(operations);

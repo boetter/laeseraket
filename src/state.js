@@ -1,4 +1,4 @@
-import { AVATARS, EMOJIS, READERS, SHELF_STATUSES } from './config.js';
+import { AVATARS, EMOJIS, MAX_OPERATION_BYTES, READERS, SHELF_STATUSES } from './config.js';
 
 // Valideringsreglerne findes kun her. Serveren (netlify/functions/validation.mjs)
 // importerer dem, så klient og server aldrig kan blive uenige om en post.
@@ -13,6 +13,11 @@ const MILESTONES = [25, 50, 75, 100];
 const isObject = value => value !== null && typeof value === 'object';
 const iso = value => typeof value === 'string' && !Number.isNaN(Date.parse(value));
 const isoOrEmpty = value => value == null || iso(value);
+// Hyldebøger og profiler er nye, så de kan kræve den præcise form, som appen selv skriver
+// (2026-12-09T10:00:00.000Z). Ellers sammenligner to enheder tidspunkter som tekst forkert.
+// Bøger og præmien beholder den løse regel: gamle enheder har skrevet andre former.
+const canonical = value => typeof value === 'string' && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
+const canonicalOrEmpty = value => value == null || canonical(value);
 const validDate = value => DATE.test(value || '') && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 const knownReader = reader => READERS.some(entry => entry.id === reader);
 const inRange = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
@@ -49,15 +54,15 @@ export const validateShelfItem = guarded(item => {
   if (!inRange(item.progress, 0, 10_000)) return 'Læst til side skal være et heltal mellem 0 og 10.000';
   if (item.pages > 0 && item.progress > item.pages) return 'Man kan ikke være nået længere end bogens sidste side';
   if (typeof item.note !== 'string' || item.note.length > 500) return 'Noten må højst være 500 tegn';
-  if (!iso(item.createdAt) || !iso(item.updatedAt)) return 'Versionsdatoen er ugyldig';
-  if (!isoOrEmpty(item.startedAt) || !isoOrEmpty(item.finishedAt) || !isoOrEmpty(item.deletedAt)) return 'Versionsdatoen er ugyldig';
+  if (!canonical(item.createdAt) || !canonical(item.updatedAt)) return 'Versionsdatoen er ugyldig';
+  if (!canonicalOrEmpty(item.startedAt) || !canonicalOrEmpty(item.finishedAt) || !canonicalOrEmpty(item.deletedAt)) return 'Versionsdatoen er ugyldig';
   return '';
 }, 'Hyldebogen er ugyldig');
 
 // En profil, som den ligger i state.profiles[læser]. Læseren tjekkes for sig.
 export const validateProfile = guarded(profile => {
   if (!isObject(profile) || !AVATARS.includes(profile.avatar)) return 'Ukendt avatar';
-  if (!iso(profile.updatedAt)) return 'Versionsdatoen er ugyldig';
+  if (!canonical(profile.updatedAt)) return 'Versionsdatoen er ugyldig';
   return '';
 }, 'Profilen er ugyldig');
 
@@ -66,6 +71,15 @@ export const validShelfItem = item => validateShelfItem(item) === '';
 export const validProfile = profile => validateProfile(profile) === '';
 
 const failure = error => ({ ok: false, error });
+
+// Passer operationen inden for serverens grænse? Den sendes som JSON, så det er bytes, der tæller.
+export function operationFits(operation) {
+  try {
+    return new TextEncoder().encode(JSON.stringify(operation)).length <= MAX_OPERATION_BYTES;
+  } catch {
+    return false;
+  }
+}
 
 export const validateOperation = guarded(operation => {
   if (!isObject(operation) || !UUID.test(operation.operationId || '')) return failure('Operation-id skal være et UUID');

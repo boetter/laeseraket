@@ -411,9 +411,9 @@ button.cover { cursor: pointer; }
   max-width: calc(var(--t) - 6px); max-height: 100%; overflow: hidden;
   font: 600 12.5px/1.08 var(--display); letter-spacing: .01em; text-align: center; text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
 }
-.spine--thin .spine__title { font-size: 10.5px; white-space: nowrap; text-overflow: ellipsis; }
+/* tynde ryge: titlen står på én linje og forkortes med "…" — en kolonne nummer to kan ingen læse */
+.spine--thin .spine__title { font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .spine__sticker { position: absolute; left: 0; right: 0; bottom: 4px; font-size: 12px; line-height: 1; text-align: center; }
-.spine--thin .spine__sticker { font-size: 10px; }
 button.spine { cursor: pointer; }
 @media (hover: hover) { button.spine:hover { transform: translateY(-14px); z-index: 2; } }
 button.spine:active { transform: translateY(-6px); }
@@ -426,6 +426,13 @@ button.spine:active { transform: translateY(-6px); }
   min-height: 150px; padding: 16px 30px 0 22px;
 }
 .shelf__row--covers { gap: 10px; }
+/* den smalle hylde (telefonen): mindre kanter og lidt mindre ønskebøger — tre på hver hylde.
+   Målene skal passe med SIZES.compact i src/ui/kit.js */
+.shelf--compact .shelf__row { padding: 14px 20px 0 14px; }
+.shelf--compact .shelf__row--covers { gap: 8px; min-height: 132px; }
+.shelf--compact .cover { --w: 74px; --h: 106px; --d: 10px; padding: 7px 6px 6px 10px; }
+.shelf--compact .cover__title { font-size: calc(11.5px * var(--fit, 1)); }
+.shelf--compact .cover__author { font-size: 9.5px; }
 .shelf__plank {
   position: relative; height: 16px; margin: 0 4px 26px 0; border-radius: 3px 3px 6px 6px;
   background: linear-gradient(180deg, #4A58A6 0, #2B3674 30%, #1B2352 100%);

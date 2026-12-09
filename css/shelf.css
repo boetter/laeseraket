@@ -3,6 +3,26 @@
    Sidens opbygning (.shelf-head, .profile, .reading-list, .bookcase …) bor i app.css.
    ========================================================================== */
 
+/* ---------- "Læser nu" ---------- */
+
+/* Kortene flyder i et gitter med spor på mindst 460 px: på den store skærm står der to ved siden af
+   hinanden (højst ca. 590 px brede, fordi .app er 1240 px), og læser man kun én bog, fylder den ene
+   plads — ikke hele bredden med et meterlangt rør. På tablet og telefon står de under hinanden. */
+.reading-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
+.reading { grid-template-areas: "stage body" "stage actions"; row-gap: 18px; align-content: center; }
+.reading__stage { grid-area: stage; }
+.reading__body { grid-area: body; align-self: end; }
+.reading__actions { grid-area: actions; align-self: start; margin-top: 0; }
+
+/* en bog, der lige er gået i gang med, hopper ind på sin plads */
+/* (det venter lidt, så siden kan nå at rulle derhen først) */
+.reading--new { animation: reading-in .8s var(--spring) .35s both; }
+@keyframes reading-in {
+  0% { transform: translateY(34px) scale(.88); opacity: 0; }
+  55% { transform: translateY(-8px) scale(1.02); opacity: 1; }
+  100% { transform: none; }
+}
+
 /* lange titler (70 tegn, eller ét ord på 30 tegn) må aldrig skubbe kortene ud over skærmen */
 .reading__title, .reading__author, .reading__note, .profile__name { overflow-wrap: anywhere; hyphens: auto; }
 .reading__body { min-width: 0; }
@@ -12,6 +32,26 @@
 .shelf-unknown { min-height: 44px; margin: -12px 0; padding: 0 2px; font-size: 14px; }
 .reading__body:has(.shelf-unknown) .reading__actions { margin-top: 14px; }
 
+/* Telefonen: bogen står lille til venstre, ord og rør til højre, og de to knapper fylder bredden
+   nedenunder — så et kort er lidt over 250 px højt og ikke en hel skærm. */
+@media (max-width: 560px) {
+  .reading {
+    grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "stage body" "actions actions";
+    gap: 14px 12px; align-items: center; justify-items: stretch; text-align: left; padding: 16px 14px 16px 10px;
+  }
+  .reading__stage { zoom: .7; padding: 30px 22px 14px 8px; }
+  .reading__body { align-self: center; }
+  .reading__body > .eyebrow { display: none; }
+  .reading__title { margin: 0; padding-right: 34px; font-size: 19px; }
+  .reading__author { font-size: 14px; }
+  .reading__note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 4px; font-size: 13px; }
+  .reading__progress { margin: 10px 0 6px; font-size: 13px; }
+  .reading__progress b { font-size: 17px; }
+  .reading__actions { display: grid; grid-template-columns: 1.45fr 1fr; gap: 10px; }
+  .reading__actions .btn { min-width: 0; padding: 0 12px; }
+  .reading__more { top: 8px; right: 8px; }
+}
+
 /* hovedet: på telefonen står de fire læsere i et 2 × 2-gitter, og knappen fylder hele bredden */
 @media (max-width: 560px) {
   .shelf-head { margin-top: 16px; }
@@ -19,6 +59,24 @@
   .shelf-pick .btn { min-width: 0; }
   .shelf-head > .btn { width: 100%; }
 }
+
+/* ---------- reolen ---------- */
+
+/* Hyldens skilt: en lille messingplade skruet på hyldens forkant, med ikon og præget tekst */
+.bookcase .shelf__label {
+  top: 4px; left: 16px; margin: 0;
+  display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 32px);
+  height: 26px; padding: 0 12px 0 9px; border-radius: 7px;
+  font: 600 13.5px/1 var(--display); letter-spacing: .01em; text-transform: none; white-space: nowrap;
+  color: #4A3105; text-shadow: 0 1px 0 rgba(255, 242, 205, .6);
+  background: linear-gradient(180deg, #FFE9A8 0, #F2C35A 45%, #C98F25 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 -2px 0 rgba(110, 70, 10, .35), 0 2px 0 #6E4A10, 0 5px 10px rgba(0, 0, 0, .5);
+}
+.shelf__icon { font-size: 13px; filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .45)); }
+
+/* den tomme ønskehylde: en invitation ved siden af "+"-bogen */
+.shelf__invite { flex: 1 1 150px; align-self: center; max-width: 30ch; margin: 0 0 16px 8px; font-size: 14px; line-height: 1.35; color: var(--muted); }
+.shelf__invite b { display: block; margin-bottom: 2px; font: 600 16px/1.2 var(--display); color: var(--ink); }
 
 /* ---------- ark ---------- */
 
@@ -36,6 +94,17 @@
 .shelf-finish__text { display: grid; gap: 4px; min-width: 0; }
 .shelf-finish__text b { font: 600 19px/1.2 var(--display); overflow-wrap: anywhere; }
 .shelf-finish__text span { color: var(--muted); overflow-wrap: anywhere; }
+
+/* På en lille telefon (360 × 740) skal "Send siderne afsted" kunne ses uden at scrolle:
+   sidetal og dato står side om side, og kommentarfeltet starter lavt (det kan trækkes større). */
+@media (max-width: 560px) {
+  .shelf-finish .form-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 12px; }
+  .shelf-finish .form-grid > .full { grid-column: 1 / -1; }
+  .shelf-finish .field textarea { min-height: 60px; }
+  .shelf-finish__book { padding: 8px 12px; }
+  .shelf-finish__book .cover { --w: 46px; --h: 66px; --d: 6px; }
+  .shelf-finish .sheet__body { margin-top: 14px; gap: 14px; }
+}
 
 /* "⋯": tre store valg under hinanden */
 .shelf-choices__list { display: grid; gap: 14px; }

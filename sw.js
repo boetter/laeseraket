@@ -38,6 +38,7 @@ const SHELL = [
   '/src/ui/admin-backup.js',
   '/src/ui/admin-text.js',
   '/src/ui/admin.js',
+  '/src/ui/badge-text.js',
   '/src/ui/celebrate-acts.js',
   '/src/ui/celebrate-plan.js',
   '/src/ui/celebrate.js',
@@ -63,6 +64,7 @@ const SHELL = [
   '/src/ui/stats-sections.js',
   '/src/ui/stats-text.js',
   '/src/ui/stats.js',
+  '/src/ui/welcome.js',
   '/vendor/three/three.module.min.js'
 ];
 
