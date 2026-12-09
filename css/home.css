@@ -1,0 +1,32 @@
+/* ==========================================================================
+   Forsiden — kun det, som app.css og kit.css ikke allerede giver.
+   ========================================================================== */
+
+/* mærkat-knappen ("421 sider på vej") skal kunne rammes med en finger */
+.home-chip { min-height: 44px; font: inherit; font-weight: 700; font-size: 13.5px; }
+@media (hover: hover) { .home-chip:hover { filter: brightness(1.15); } }
+
+/* præmien kan være lang: den kortes af med … i stedet for at skubbe knapperne ud over kanten */
+.home-prize__text { display: inline-block; min-width: 0; max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--gold-2); }
+
+/* personkort: navn og rang må aldrig skubbe hjelmen ud af kortet */
+.home-person__who { min-width: 0; }
+.person .medals { flex-wrap: wrap; }
+
+/* "Læg bogen på din boghylde" er en tekstknap, men fingeren skal stadig kunne ramme den */
+.home-add__later { min-height: 44px; }
+
+/* logbogen: lange titler og ord brydes i stedet for at sprænge rækken */
+.home-entry__text { display: block; min-width: 0; }
+.home-entry__text > span { display: block; }
+.log .entry__title, .log .entry__comment { overflow-wrap: anywhere; }
+.log .entry__meta { display: flex; }
+.home-log__more { margin-top: 12px; }
+
+/* en bog, der lige er landet, lyser op i læserens farve */
+.home-entry--new { animation: home-landed 2.4s var(--ease) both; }
+@keyframes home-landed {
+  0% { background: color-mix(in srgb, var(--c) 34%, transparent); box-shadow: inset 0 0 0 2px var(--c); transform: scale(.97); }
+  18% { transform: scale(1.01); }
+  100% { background: transparent; box-shadow: inset 0 0 0 2px transparent; transform: none; }
+}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Rumrejsen · testbænk</title>
+  <link rel="stylesheet" href="/css/kit.css">
+  <link rel="stylesheet" href="/src/scene/scene.css">
+</head>
+<body>
+  <main id="dev-page">
+    <div id="dev-wrap">
+      <div id="stage"></div>
+    </div>
+    <div id="panel">
+      <label for="share">Andel <output id="share-out">0</output></label>
+      <input id="share" type="range" min="0" max="1" step="0.001">
+      <button id="add-book" type="button">+ bog</button>
+      <button id="milestone" type="button">milepæl</button>
+      <button id="goal" type="button">mål</button>
+      <button id="ride" type="button">flyvetur</button>
+      <button id="pause" type="button">pause</button>
+      <output id="stats"></output>
+    </div>
+  </main>
+  <script type="module" src="/dev/scene.js"></script>
+</body>
+</html>

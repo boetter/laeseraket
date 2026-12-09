@@ -1,0 +1,216 @@
+/* ==========================================================================
+   Familiens Læseraket — fejringer: medaljer, rang, mål, milepæle og præmien.
+   Alt ligger i ét lag (.party-layer) over siden. Laget fanger ingen tryk; kun
+   selve fejringen gør, så siden bagved kan bruges, mens festen står på.
+   Byggeklodserne (toast, kort, mønter, hjelme) kommer fra kit.css.
+   ========================================================================== */
+
+.party-layer {
+  --party-bottom: 26px;
+  --party-lift: 0px;
+  position: fixed; inset: 0; z-index: 80;
+  pointer-events: none;
+}
+/* Står der allerede en besked nederst (fx "Hugo har læst …"), lægger fejringen sig oven på den. */
+body:has(.notice:not(:empty)) .party-layer { --party-lift: 80px; }
+
+/* det udtrukne guld-relief fra den store tæller — bare bygget af designsystemets farver */
+.party-banner__title, .party-prize .sheet__title {
+  color: var(--ink);
+  text-shadow:
+    0 1px 0 var(--gold-2),
+    0 2px 0 color-mix(in srgb, var(--gold-2) 50%, var(--gold)),
+    0 3px 0 var(--gold),
+    0 4px 0 color-mix(in srgb, var(--gold) 70%, var(--accent)),
+    0 5px 0 color-mix(in srgb, var(--gold) 40%, var(--accent)),
+    0 6px 0 var(--accent),
+    0 7px 0 color-mix(in srgb, var(--accent) 55%, var(--accent-deep)),
+    0 8px 0 var(--accent-deep),
+    0 16px 22px color-mix(in srgb, var(--space-0) 60%, transparent),
+    0 0 60px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* ---------- toasts: medalje, rang og "… og flere" ---------- */
+.party-toast {
+  position: absolute; left: 0; right: 0;
+  bottom: calc(var(--party-bottom) + var(--party-lift));
+  margin: 0 auto; max-width: min(520px, calc(100vw - 24px));
+  overflow: hidden;
+  font: inherit; color: var(--ink); text-align: left;
+  pointer-events: auto; cursor: pointer;
+  transition: bottom .35s var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.party-toast:active { filter: brightness(.94); }
+.party-toast__body { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.party-toast__words { display: grid; gap: 4px; min-width: 0; }
+.party-toast .toast__title, .party-toast .toast__text { display: block; overflow-wrap: anywhere; }
+
+/* medaljen: en guldmønt, der snurrer ind med en lille glorie bag sig */
+.party-toast[data-kind="badge"] { padding: 12px 22px 12px 14px; border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+.party-toast__medal { position: relative; flex: none; display: grid; place-items: center; width: 76px; height: 76px; perspective: 500px; }
+.party-toast__medal::before {
+  content: ''; position: absolute; inset: -10px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--gold) 55%, transparent), transparent 68%);
+  animation: party-glow 1.6s ease-in-out infinite alternate;
+}
+.party-toast .medal--big { width: 72px; max-width: 72px; font-size: 36px; }
+.party-toast[data-kind="badge"] .toast__title { font-size: 19px; }
+
+/* rang: større, i guld, med et lysglimt der fejer hen over */
+.party-toast[data-kind="rank"] { padding: 16px 28px 16px 16px; }
+.party-toast[data-kind="rank"] .toast__title { font-size: 21px; }
+.party-toast[data-kind="rank"] .avatar { width: 64px; height: 64px; font-size: 32px; }
+.party-toast__rank .rank { font-size: 17px; color: var(--gold-2); }
+.party-toast__rank .rank__level { width: 28px; height: 32px; font-size: 15px; }
+.party-toast[data-kind="rank"]::after {
+  content: ''; position: absolute; top: -20%; bottom: -20%; left: -40%; width: 30%;
+  background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--gold-2) 45%, transparent), transparent);
+  transform: skewX(-18deg); pointer-events: none;
+  animation: party-shine 1.4s var(--ease) .5s both;
+}
+
+.party-toast[data-kind="more"] { padding: 12px 22px 12px 16px; }
+.party-toast[data-kind="more"] .toast__text { font: 500 16px/1.3 var(--display); color: var(--ink-soft); }
+.party-toast__icon { flex: none; font-size: 30px; line-height: 1; }
+
+/* ---------- det personlige mål: et kort midt på skærmen ---------- */
+.party-spot {
+  position: absolute; inset: 0; margin: auto;
+  width: min(380px, calc(100vw - 32px)); height: fit-content;
+  animation: party-card-in .6s var(--spring) both;
+}
+.party-card {
+  padding: 30px 24px 22px; text-align: center;
+  /* helt dækkende: kortet svæver over hvad som helst på siden */
+  background-color: var(--space-2);
+  pointer-events: auto;
+}
+/* guldstråler, der langsomt drejer bag kortet */
+.party-rays {
+  position: absolute; inset: -70px; border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--gold) 22%, transparent) 0 9deg, transparent 9deg 24deg);
+  mask-image: radial-gradient(circle, #000 30%, transparent 70%);
+  animation: party-spin 24s linear infinite;
+}
+.party-card__show { display: grid; justify-items: center; gap: 8px; }
+.party-card__trophy {
+  font-size: 64px; line-height: 1;
+  filter: drop-shadow(0 5px 0 color-mix(in srgb, var(--gold-deep) 70%, transparent)) drop-shadow(0 0 22px color-mix(in srgb, var(--gold) 60%, transparent));
+  animation: float-y 2.4s ease-in-out infinite;
+}
+.party-card .avatar--big { margin: 4px 0 8px; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--ink) 60%, transparent), 0 0 0 5px var(--gold), 0 5px 0 5px var(--gold-deep), 0 14px 26px color-mix(in srgb, var(--space-0) 60%, transparent); }
+.party-card__title { font: 600 26px/1.15 var(--display); overflow-wrap: anywhere; }
+.party-card__text { font: 500 17px/1.3 var(--display); color: var(--ink-soft); }
+.party-card__close { margin-top: 18px; min-width: 150px; }
+
+/* ---------- milepælen: et banner tværs over den øverste tredjedel ---------- */
+.party-banner {
+  position: absolute; left: 0; right: 0; top: clamp(64px, 11vh, 120px);
+  width: 100%; padding: 22px 16px 26px; border: 0;
+  border-block: 1.5px solid color-mix(in srgb, var(--gold) 55%, transparent);
+  font: inherit; color: var(--ink); text-align: center;
+  background:
+    radial-gradient(55% 140% at 50% 0%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 70%),
+    radial-gradient(40% 120% at 50% 110%, color-mix(in srgb, var(--violet) 40%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--space-4), var(--space-1));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 30%, transparent),
+    0 7px 0 var(--edge),
+    0 30px 70px color-mix(in srgb, var(--space-0) 70%, transparent),
+    0 0 90px color-mix(in srgb, var(--violet) 35%, transparent);
+  pointer-events: auto; cursor: pointer;
+  transform-origin: 50% 0;
+  animation: party-banner-in .75s var(--spring) both;
+  -webkit-tap-highlight-color: transparent;
+}
+/* et drys stjernestøv i banneret */
+.party-banner::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .6;
+  background:
+    radial-gradient(circle at 12% 30%, var(--gold-2) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 26% 74%, var(--ink) 0 1px, transparent 2px),
+    radial-gradient(circle at 78% 22%, var(--ink) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 90% 66%, var(--gold-2) 0 1px, transparent 2px),
+    radial-gradient(circle at 62% 86%, var(--ink) 0 1px, transparent 2px),
+    radial-gradient(circle at 40% 18%, var(--gold-2) 0 1px, transparent 2px);
+  animation: twinkle 2.4s ease-in-out infinite;
+}
+.party-banner__inner { position: relative; display: grid; justify-items: center; gap: 8px; max-width: 1100px; margin: 0 auto; }
+.party-banner__eyebrow {
+  padding: 6px 14px; border-radius: 999px;
+  font: 700 12.5px/1 var(--body); letter-spacing: .12em; text-transform: uppercase; color: var(--gold-2);
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent);
+}
+.party-banner__title {
+  display: block; max-width: 100%; padding-bottom: 10px;
+  font: 700 clamp(34px, calc(118vw / var(--len, 10)), 128px)/1 var(--display);
+  letter-spacing: .01em; overflow-wrap: anywhere; text-wrap: balance;
+  animation: party-title-in .8s var(--spring) .15s both;
+}
+.party-banner__text { font: 500 clamp(16px, 2.2vw, 22px)/1.3 var(--display); color: var(--ink-soft); text-wrap: balance; }
+.party-banner__crowd { display: flex; justify-content: center; gap: clamp(10px, 3vw, 22px); margin-top: 10px; }
+.party-banner__fan { display: block; animation: party-cheer .55s var(--ease) calc(.6s + var(--i, 0) * .12s) 8 alternate both; }
+
+/* ---------- præmien: den eneste fejring i en rigtig dialog ---------- */
+dialog.party-prize {
+  text-align: center;
+  border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+  background:
+    radial-gradient(90% 60% at 50% 0%, color-mix(in srgb, var(--gold) 24%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--space-3), var(--space-1));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 25%, transparent), 0 6px 0 var(--edge), 0 0 80px color-mix(in srgb, var(--gold) 30%, transparent), 0 30px 80px color-mix(in srgb, var(--space-0) 70%, transparent);
+}
+.party-prize .sheet__title { padding-bottom: 10px; font: 700 clamp(34px, 8vw, 52px)/1.05 var(--display); letter-spacing: .01em; overflow-wrap: anywhere; }
+.party-prize .sheet__title::before {
+  content: '🎉'; content: '🎉' / '';
+  display: block; margin-bottom: 12px; font-size: 76px; line-height: 1; text-shadow: none;
+  animation: party-pop .9s var(--spring) .1s both;
+}
+.party-prize__lead { font: 500 18px/1.35 var(--display); color: var(--ink-soft); text-wrap: balance; }
+.party-prize__box {
+  display: grid; gap: 8px; padding: 18px 16px 20px; border-radius: var(--r-m);
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 40%, transparent), inset 0 2px 6px color-mix(in srgb, var(--space-0) 50%, transparent);
+}
+.party-prize__caption { font: 700 12.5px/1 var(--body); letter-spacing: .16em; color: var(--gold-2); }
+.party-prize__prize {
+  font: 700 clamp(28px, 6vw, 40px)/1.1 var(--display); color: var(--gold); overflow-wrap: anywhere;
+  text-shadow: 0 2px 0 var(--gold-deep), 0 4px 0 color-mix(in srgb, var(--gold-deep) 70%, var(--space-0)), 0 0 30px color-mix(in srgb, var(--gold) 40%, transparent);
+}
+.party-prize .sheet__actions { justify-content: center; }
+
+/* ---------- ud igen ---------- */
+.party-leave { animation: party-out .26s var(--ease) forwards; }
+.party-banner.party-leave { animation-name: party-banner-out; }
+
+/* ?still=1 eller "reducer bevægelse": fejringen står bare der, og forsvinder igen uden fart */
+.party-layer .party-calm, .party-layer .party-calm *, .party-layer .party-calm::before, .party-layer .party-calm::after,
+.party-layer .party-calm *::before, .party-layer .party-calm *::after { animation: none; transition: none; }
+
+/* ---------- telefoner: over bundbjælken med fanerne ---------- */
+@media (max-width: 720px) {
+  .party-layer { --party-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .party-toast__body { gap: 12px; }
+  .party-toast[data-kind="badge"] { padding: 10px 16px 10px 10px; }
+  .party-toast__medal { width: 64px; height: 64px; }
+  .party-toast .medal--big { width: 60px; max-width: 60px; font-size: 30px; }
+  .party-toast[data-kind="badge"] .toast__title { font-size: 17px; }
+  .party-toast[data-kind="rank"] { padding: 12px 18px 12px 12px; }
+  .party-toast[data-kind="rank"] .toast__title { font-size: 18px; }
+  .party-toast[data-kind="rank"] .avatar { width: 54px; height: 54px; font-size: 27px; }
+  .party-banner { padding: 18px 12px 20px; }
+  .party-banner .avatar { width: 46px; height: 46px; font-size: 23px; }
+}
+
+@keyframes party-glow { from { opacity: .45; transform: scale(.9); } to { opacity: 1; transform: scale(1.08); } }
+@keyframes party-shine { from { left: -40%; } to { left: 130%; } }
+@keyframes party-spin { to { transform: rotate(360deg); } }
+@keyframes party-card-in { from { transform: scale(.5) rotate(-4deg); opacity: 0; } }
+@keyframes party-banner-in { from { transform: perspective(900px) rotateX(-75deg) scaleY(.5); opacity: 0; } }
+@keyframes party-title-in { from { transform: scale(.3) translateY(30px); opacity: 0; } }
+@keyframes party-cheer { from { transform: translateY(0) rotate(0); } to { transform: translateY(-14px) rotate(-6deg); } }
+@keyframes party-pop { from { transform: scale(.2) rotate(-30deg); opacity: 0; } }
+@keyframes party-out { to { transform: translateY(18px) scale(.92); opacity: 0; } }
+@keyframes party-banner-out { to { transform: translateY(-24px) scaleY(.85); opacity: 0; } }

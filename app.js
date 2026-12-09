@@ -1,8 +1,13 @@
 import { CHALLENGE, EMOJIS, GOAL, PERSON_GOAL, READERS } from './src/config.js';
 import { createBook, now, uuid, validBook, visibleBooks } from './src/state.js';
-import { commit, loadLocal, loadOutbox, saveLocal, synchronize } from './src/sync.js';
+import { createStore } from './src/store.js';
 
-let state = loadLocal(), lastFocus, displayTotal = 0, editingEmoji = EMOJIS[0], flyerTimer;
+// Al tilstand ejes af storen; quiet dæmper onChange, mens appen selv tegner og animerer en ændring.
+let quiet = false;
+const store = createStore({ onChange: remoteChange, onStatus: storeStatus });
+const current = () => store.getState();
+const quietly = action => { quiet = true; try { return action(); } finally { quiet = false; } };
+let lastFocus, displayTotal = 0, editingEmoji = EMOJIS[0], flyerTimer;
 const draft = { reader: '', emoji: EMOJIS[0] };
 const filters = { search: '', reader: '', month: '', emoji: '', sort: 'date' };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -14,7 +19,7 @@ const el = (tag, attrs = {}, children = []) => { const node = document.createEle
 const button = (label, onClick, className = '') => el('button', { type: 'button', class: className, onClick }, label);
 const fmt = number => Math.round(number).toLocaleString('da-DK');
 const today = () => new Date().toLocaleDateString('sv-SE');
-const books = () => visibleBooks(state);
+const books = () => visibleBooks(current());
 const total = () => books().reduce((sum, book) => sum + book.pages, 0);
 const readerOf = id => READERS.find(reader => reader.id === id) || { id: '', name: '?', color: '#fff' };
 const operation = book => ({ operationId: uuid(), type: 'upsert', createdAt: now(), book });
@@ -23,7 +28,7 @@ const announce = message => { $('#notice').textContent = message; setTimeout(() 
 /* ---------- lyd, konfetti og stjerner ---------- */
 let audioContext;
 function tone(frequency, delay = 0) {
-  if (state.muted) return;
+  if (current().muted) return;
   try {
     audioContext ||= new AudioContext();
     const oscillator = audioContext.createOscillator(), gain = audioContext.createGain(), at = audioContext.currentTime + delay;
@@ -65,17 +70,23 @@ function syncStatus({ pending, phase, lastSync }) {
   $('#sync').textContent = text;
   $('#sync').className = `sync ${phase === 'online' ? 'ok' : phase}`;
 }
-async function sync() {
+function storeStatus(status) {
+  if (status.phase === 'idle') return;
+  syncStatus(status);
+  if (status.phase === 'online' && status.healed > 0) announce(`${status.healed} ${status.healed === 1 ? 'ændring' : 'ændringer'} fra denne enhed manglede i familiens fælles logbog og er nu sendt op.`);
+}
+function remoteChange() {
+  if (quiet) return;
   const before = displayTotal;
-  state = await synchronize(state, syncStatus);
   render();
   // Bøger fra de andre enheder skal også få raketten til at flytte sig.
   if (before !== total()) animate(before, total());
 }
+const sync = () => store.sync();
 function save(op, message) {
   const before = total();
-  state = commit(state, op);
-  syncStatus({ pending: loadOutbox().length, phase: navigator.onLine ? 'syncing' : 'offline' });
+  quietly(() => store.commit(op));
+  syncStatus({ pending: store.status().pending, phase: navigator.onLine ? 'syncing' : 'offline' });
   render(); animate(before, total()); announce(message); sync();
 }
 
@@ -91,14 +102,13 @@ function animate(from, to) {
   });
 }
 function celebrate(before, after) {
-  const hit = [25, 50, 75, 100].find(mark => before / GOAL * 100 < mark && after / GOAL * 100 >= mark && !state.celebrated.includes(mark));
+  const hit = [25, 50, 75, 100].find(mark => before / GOAL * 100 < mark && after / GOAL * 100 >= mark && !current().celebrated.includes(mark));
   whoosh();
   setTimeout(() => burst(hit ? 220 : 60), 900);
   if (!hit) return;
-  state.celebrated = [...state.celebrated, hit];
-  saveLocal(state);
+  quietly(() => store.patchLocal({ celebrated: [...current().celebrated, hit] }));
   setTimeout(() => fanfare(hit === 100), 900);
-  if (hit === 100) setTimeout(() => { $('#overlay-prize').textContent = state.prize || 'Vælg præmien'; $('#overlay').hidden = false; $('#celebrate').focus(); burst(320); }, 900);
+  if (hit === 100) setTimeout(() => { $('#overlay-prize').textContent = current().prize || 'Vælg præmien'; $('#overlay').hidden = false; $('#celebrate').focus(); burst(320); }, 900);
 }
 function flyer(text) {
   const rocket = $('.rocket'); if (!rocket) return;
@@ -141,7 +151,7 @@ function trackSection() {
     el('div', { class: 'planet-wrap' }, [
       el('div', { class: 'planet' }, el('i', { class: 'flag' })),
       el('div', { class: 'prize-label' }, 'PRÆMIEN'),
-      button(state.prize || 'Vælg præmien', openPrize, 'prize')
+      button(current().prize || 'Vælg præmien', openPrize, 'prize')
     ]),
     el('div', { class: 'rocket' })
   ]);
@@ -162,7 +172,7 @@ function refreshHero() {
   $('.rocket').style.left = `calc(70px + (100% - 156px) * ${share})`;
   for (const mark of document.querySelectorAll('.mark')) mark.classList.toggle('done', share * 100 >= Number(mark.dataset.mark));
   $('#remaining').textContent = pages < GOAL ? `${fmt(GOAL - pages)} sider tilbage til præmien` : 'Målet er nået — præmien er jeres!';
-  $('.prize').textContent = state.prize || 'Vælg præmien';
+  $('.prize').textContent = current().prize || 'Vælg præmien';
 }
 function refreshPeople() {
   $('#people').replaceChildren(...READERS.map(reader => {
@@ -316,7 +326,7 @@ $('#book-form').addEventListener('submit', event => {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
-  const old = state.books.find(book => book.id === form.elements.id.value);
+  const old = current().books.find(book => book.id === form.elements.id.value);
   if (!old) return;
   const fields = { ...Object.fromEntries(new FormData(form)), emoji: editingEmoji };
   const book = { ...createBook(fields, old.createdAt, old.id), createdAt: old.createdAt, updatedAt: now(), deletedAt: old.deletedAt ?? null };
@@ -338,7 +348,7 @@ function openDetail(book) {
 }
 function openPrize() {
   lastFocus = document.activeElement;
-  $('#prize-input').value = state.prize;
+  $('#prize-input').value = current().prize;
   $('#prize-dialog').showModal();
   $('#prize-input').focus();
 }
@@ -393,12 +403,12 @@ function refreshAdmin() {
   const input = el('input', { type: 'file', accept: 'application/json' });
   input.addEventListener('change', importJson);
   root.append(el('label', { class: 'import' }, ['Importér JSON (forhåndsvises først) ', input]), el('h3', {}, 'Papirkurv'));
-  const deleted = state.books.filter(book => book.deletedAt);
+  const deleted = current().books.filter(book => book.deletedAt);
   if (!deleted.length) return root.append(el('p', { class: 'hint' }, 'Papirkurven er tom.'));
   deleted.forEach(book => root.append(el('div', { class: 'trash-row' }, [el('span', {}, `${book.title} · slettet ${book.deletedAt.slice(0, 10)}`), button('Gendan', () => restore(book), 'secondary')])));
 }
 function download(name, content, type) { const link = el('a', { download: name, href: URL.createObjectURL(new Blob([content], { type })) }); link.click(); URL.revokeObjectURL(link.href); }
-function exportJson() { download('laeseraket-backup.json', JSON.stringify(state, null, 2), 'application/json'); }
+function exportJson() { download('laeseraket-backup.json', JSON.stringify(current(), null, 2), 'application/json'); }
 function exportCsv() {
   const quote = value => `"${String(value).replaceAll('"', '""')}"`;
   download('laeseraket.csv', ['Titel,Forfatter,Sider,Læser,Dato,Reaktion,Kommentar', ...books().map(book => [book.title, book.author, book.pages, book.reader, book.date, book.emoji, book.comment].map(quote).join(','))].join('\n'), 'text/csv');
@@ -409,13 +419,14 @@ async function importJson(event) {
     const all = Array.isArray(candidate.books) ? candidate.books : [];
     const valid = all.filter(validBook);
     if (!confirm(`Importen indeholder ${all.length} bogposter, hvoraf ${valid.length} er gyldige. Sammenflet efter ID?`)) return;
-    for (const book of valid) save(operation(book), 'Importerer…');
+    // Én commit og én synkronisering for hele importen — ikke én pr. bog.
+    if (valid.length) save(valid.map(operation), 'Importerer…');
     announce('Importen er valideret og gennemført.');
   } catch { announce('Importen kunne ikke læses eller valideres.'); }
 }
 
 /* ---------- opstart ---------- */
-function render() { refreshHero(); refreshPeople(); refreshLog(); refreshStats(); refreshAdmin(); $('#mute').textContent = state.muted ? '🔇' : '🔊'; $('#mute').setAttribute('aria-label', state.muted ? 'Slå lyd til' : 'Slå lyd fra'); }
+function render() { refreshHero(); refreshPeople(); refreshLog(); refreshStats(); refreshAdmin(); $('#mute').textContent = current().muted ? '🔇' : '🔊'; $('#mute').setAttribute('aria-label', current().muted ? 'Slå lyd til' : 'Slå lyd fra'); }
 function buildHome() {
   $('#home').replaceChildren(heroSection(), trackSection(), el('div', { class: 'remaining', id: 'remaining' }), el('div', { class: 'people', id: 'people' }), el('div', { class: 'bottom' }, [addForm(), logCard()]));
 }
@@ -429,7 +440,7 @@ document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', (
   other.setAttribute('aria-selected', active);
   $(`#${other.dataset.view}`).hidden = !active;
 })));
-$('#mute').addEventListener('click', () => { state.muted = !state.muted; saveLocal(state); render(); });
+$('#mute').addEventListener('click', () => { quietly(() => store.patchLocal({ muted: !current().muted })); render(); });
 $('#overlay').addEventListener('click', event => { if (event.target === event.currentTarget) event.currentTarget.hidden = true; });
 $('#celebrate').addEventListener('click', () => { $('#overlay').hidden = true; });
 addEventListener('resize', sizeCanvas);

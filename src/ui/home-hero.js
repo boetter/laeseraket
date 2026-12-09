@@ -1,0 +1,36 @@
+// Toppen af forsiden: under den store tæller står tallet som almindelig tekst (tælleren selv er
+// pynt for skærmlæsere), og mærkaterne fortæller, hvordan familien ligger i forhold til planen.
+import { familyStats } from '../derive.js';
+import { el } from './dom.js';
+import { chip } from './kit.js';
+import { heroChips, heroSub } from './home-logic.js';
+
+export function createHero(ctx) {
+  const sub = el('p', { id: 'hero-sub', class: 'hero__sub' });
+  const chips = el('div', { id: 'hero-chips', class: 'hero__chips' });
+  const empty = el('p', { id: 'hero-empty', class: 'hero__empty', hidden: true }, 'Endnu ingen bøger i loggen — tast den første og send raketten afsted.');
+  const node = el('section', { class: 'hero' }, [sub, chips, empty]);
+  let chipSignature = '';
+
+  function chipNode(entry) {
+    if (!entry.action) return chip(entry.text, entry.variant);
+    return el('button', { type: 'button', class: `chip chip--${entry.variant} home-chip`, onClick: () => ctx.navigate('shelf') }, entry.text);
+  }
+
+  return {
+    node,
+    update(state, total) {
+      const text = heroSub(total);
+      if (sub.textContent !== text) sub.textContent = text;
+      const family = familyStats(state);
+      const list = heroChips(total, family);
+      const signature = JSON.stringify(list);
+      // Mærkat-knappen kan have fokus: byg kun om, når teksten faktisk er en anden.
+      if (signature !== chipSignature) {
+        chipSignature = signature;
+        chips.replaceChildren(...list.map(chipNode));
+      }
+      empty.hidden = family.bookCount > 0;
+    }
+  };
+}

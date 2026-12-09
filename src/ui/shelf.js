@@ -1,0 +1,182 @@
+// "Boghylder": hver læsers egen hylde — figur, rang, medaljer, bøgerne man er i gang med,
+// ønskehylden med hologram-bøger og reolen med ryggen af alt, man har læst.
+//
+// Siden er delt i fem dele (hoved, profil, læser nu, ønskehylde, har læst). Hver del har en
+// signatur og bygges kun om, når den ændrer sig: synk hvert 10. minut må ikke få bøgerne til
+// at blinke, rørene til at fylde op forfra eller fokus til at forsvinde.
+import { readerStats } from '../derive.js';
+import { el, fmt, plural } from './dom.js';
+import { avatar, book3d, cover, medal, rankBadge, readerPick, shelfRows, spine, tube } from './kit.js';
+import { openBookDetail } from './sheets.js';
+import { openAddSheet, openAvatarSheet, openBookmarkSheet, openEditSheet, openFinishSheet, openMedalSheet, openMoreSheet, openWishSheet } from './shelf-sheets.js';
+import { pickReader, progressWords, rankLine, signatures } from './shelf-words.js';
+
+const avatarsOf = state => Object.fromEntries(Object.entries(state.profiles || {}).map(([id, profile]) => [id, profile.avatar]));
+const books = count => plural(count, 'bog', 'bøger');
+
+// Knapper får en fast nøgle, så fokus kan sættes tilbage på "den samme" knap, når en del bygges om.
+const keyed = (node, key) => {
+  node.dataset.key = key;
+  return node;
+};
+
+export function mountShelf(root, ctx) {
+  let reader = pickReader('', ctx.prefs.get('reader'));
+  let stats = null;
+  let seen = {};
+  const shares = new Map();   // hvad hvert rør viste sidst — så væsken stiger derfra
+  const slots = {
+    head: el('div', { class: 'shelf-head' }),
+    profile: el('div', { class: 'shelf-slot' }),
+    reading: el('div', { class: 'shelf-slot' }),
+    wish: el('div', { class: 'shelf-slot' }),
+    read: el('div', { class: 'shelf-slot' })
+  };
+  root.replaceChildren(slots.head, slots.profile, slots.reading, el('article', { class: 'card bookcase', 'aria-label': 'Reolen' }, [slots.wish, slots.read]));
+
+  // Et rør, der husker sin sidste værdi. I still-tilstand og med reduceret bevægelse står det bare.
+  function liquid(key, share, options = {}) {
+    const calm = ctx.still || ctx.reducedMotion();
+    const before = shares.has(key) ? shares.get(key) : 0;
+    shares.set(key, share);
+    return tube(share, { ...options, from: calm ? null : before });
+  }
+
+  function replace(slot, nodes) {
+    const focused = slot.contains(document.activeElement) ? document.activeElement.dataset.key : '';
+    slot.replaceChildren(...[].concat(nodes).filter(Boolean));
+    if (!focused) return;
+    const again = slot.querySelector(`[data-key="${CSS.escape(focused)}"]`);
+    if (again) again.focus({ preventScroll: true });
+  }
+
+  /* ---------- dele ---------- */
+
+  function renderHead(state) {
+    const pick = readerPick({
+      value: reader,
+      avatars: avatarsOf(state),
+      label: 'Hvis hylde?',
+      onChange(id) {
+        ctx.prefs.set('reader', id);
+        ctx.navigate('shelf', id);
+      }
+    });
+    for (const node of pick.node.children) keyed(node, `pick:${node.dataset.value}`).dataset.reader = node.dataset.value;
+    pick.node.classList.add('shelf-pick');
+    const add = keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openAddSheet(ctx, reader, 'reading') }, '＋ Ny bog på hylden'), 'add');
+    replace(slots.head, [pick.node, add]);
+  }
+
+  function renderProfile() {
+    const line = rankLine(stats);
+    const earned = stats.badges.filter(badge => badge.earned).length;
+    replace(slots.profile, el('article', { class: 'card card--tint profile' }, [
+      keyed(el('button', { type: 'button', class: 'profile__avatar', 'aria-label': 'Skift figur', onClick: () => openAvatarSheet(ctx, reader) }, avatar(reader, stats.profile?.avatar || '', { size: 'big' })), 'avatar'),
+      el('div', { class: 'profile__body' }, [
+        el('h2', { class: 'profile__name' }, stats.reader.name),
+        el('div', { class: 'profile__rank' }, rankBadge(stats.rank)),
+        el('p', { class: 'profile__next' }, [el('b', {}, line.strong), line.rest]),
+        liquid(`rank:${reader}`, line.share, { label: line.label })
+      ]),
+      el('div', { class: 'profile__medals' }, [
+        el('div', { class: 'eyebrow profile__medals-title' }, `Medaljer · ${earned} af ${stats.badges.length}`),
+        el('div', { class: 'medals' }, stats.badges.map(badge => keyed(medal(badge, { onClick: () => openMedalSheet(ctx, reader, badge) }), `medal:${badge.id}`)))
+      ])
+    ]));
+  }
+
+  function readingCard(item, index) {
+    const words = progressWords(item);
+    const label = words.known ? `${words.strong}${words.rest} · ${words.percent}` : words.strong;
+    const card = el('article', { class: 'card card--tint reading', 'aria-label': item.title }, [
+      el('div', { class: 'reading__stage' }, book3d(item, { sway: index === 0 && !ctx.reducedMotion() })),
+      el('div', { class: 'reading__body' }, [
+        el('div', { class: 'eyebrow' }, 'Læser nu'),
+        el('h3', { class: 'reading__title' }, item.title),
+        item.author ? el('p', { class: 'reading__author' }, item.author) : null,
+        item.note ? el('p', { class: 'reading__note' }, `“${item.note}”`) : null,
+        el('div', { class: 'reading__progress' }, [
+          el('span', {}, [el('b', {}, words.strong), words.rest]),
+          words.known
+            ? el('span', {}, words.percent)
+            : keyed(el('button', { type: 'button', class: 'linklike shelf-unknown', 'aria-label': `Sidetal ukendt — skriv sidetallet for ${item.title}`, onClick: () => openEditSheet(ctx, item.id) }, 'Sidetal ukendt'), `unknown:${item.id}`)
+        ]),
+        words.known ? liquid(`item:${item.id}`, words.share, { label }) : null,
+        el('div', { class: 'reading__actions' }, [
+          keyed(el('button', { type: 'button', class: 'btn btn--gold', onClick: () => openBookmarkSheet(ctx, item.id) }, '🔖 Flyt bogmærket'), `mark:${item.id}`),
+          keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openFinishSheet(ctx, item.id) }, 'Færdig! 🚀'), `finish:${item.id}`)
+        ])
+      ]),
+      keyed(el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--small reading__more shelf-more', 'aria-label': `Mere om ${item.title}`, onClick: () => openMoreSheet(ctx, item.id) }, '⋯'), `more:${item.id}`)
+    ]);
+    card.dataset.id = item.id;
+    return card;
+  }
+
+  function renderReading() {
+    const list = stats.reading;
+    const title = el('h2', { class: 'section-title' }, ['Læser nu', list.length ? el('small', {}, books(list.length)) : null]);
+    if (!list.length) {
+      replace(slots.reading, [title, el('div', { class: 'empty-state' }, [
+        el('span', { class: 'empty-state__icon', 'aria-hidden': 'true' }, '📖'),
+        el('b', {}, 'Ingen bog i gang lige nu'),
+        'Hvad skal du læse? Find en på ønskehylden eller tilføj en ny.',
+        keyed(el('button', { type: 'button', class: 'btn btn--reader', onClick: () => openAddSheet(ctx, reader, 'reading') }, '＋ Jeg er gået i gang med en bog'), 'start')
+      ])]);
+      return;
+    }
+    replace(slots.reading, [title, el('div', { class: `reading-list${list.length === 1 ? ' reading-list--single' : ''}` }, list.map(readingCard))]);
+  }
+
+  function renderWish() {
+    const covers = stats.wish.map(item => {
+      const node = cover(item, { wish: true, label: `Vil læse: ${item.title}`, onClick: () => openWishSheet(ctx, item.id) });
+      node.dataset.id = item.id;
+      return keyed(node, `wish:${item.id}`);
+    });
+    const addTile = keyed(el('button', { type: 'button', class: 'cover cover--add', 'aria-label': 'Tilføj en bog, du vil læse', onClick: () => openAddSheet(ctx, reader, 'wish') }, el('span', { 'aria-hidden': 'true' }, [el('b', {}, '+'), 'Tilføj'])), 'add-wish');
+    replace(slots.wish, shelfRows([...covers, addTile], { covers: true, label: `Vil læse · ${books(stats.wish.length)}` }));
+  }
+
+  function renderRead() {
+    // En rigtig reol fyldes op fra venstre: den ældste bog står først.
+    const spines = [...stats.books].reverse().map(book => {
+      const node = spine(book, { onClick: () => openBookDetail(ctx, book) });
+      node.dataset.id = book.id;
+      return keyed(node, `spine:${book.id}`);
+    });
+    replace(slots.read, shelfRows(spines, { label: `Har læst · ${books(stats.books.length)} · ${fmt(stats.pages)} sider`, empty: 'Her lander dine bøger, når du har læst dem færdig.' }));
+  }
+
+  const RENDER = { head: renderHead, profile: renderProfile, reading: renderReading, wish: renderWish, read: renderRead };
+
+  function render(state) {
+    stats = readerStats(state, reader);
+    if (!stats) return;
+    root.className = `view reader-${reader}`;
+    const next = signatures(stats, avatarsOf(state));
+    for (const [part, draw] of Object.entries(RENDER)) {
+      if (seen[part] === next[part]) continue;
+      draw(state);
+    }
+    seen = next;
+  }
+
+  render(ctx.state());
+
+  return {
+    update(state) {
+      render(state);
+    },
+    show(param) {
+      const next = pickReader(param, ctx.prefs.get('reader'));
+      if (next !== reader) {
+        reader = next;
+        render(ctx.state());
+      }
+      if (param === next && ctx.prefs.get('reader') !== next) ctx.prefs.set('reader', next);
+    },
+    hide() {}
+  };
+}

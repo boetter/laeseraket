@@ -1,0 +1,179 @@
+/* ==========================================================================
+   Familiens Læseraket — sidens opbygning: skal, forside, boghylder.
+   Byggeklodserne (knapper, kort, bøger, medaljer …) bor i kit.css.
+   ========================================================================== */
+
+/* ---------- skal ---------- */
+.stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+.star { position: absolute; border-radius: 50%; background: #fff; animation: twinkle var(--duration, 3s) ease-in-out var(--delay, 0s) infinite; }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 90; }
+
+.app { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 22px 28px 72px; }
+.topbar__right { display: flex; align-items: center; gap: 12px; }
+.statusline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 32px; margin-top: 14px; }
+.view { animation: view-in .35s var(--ease); }
+@keyframes view-in { from { opacity: 0; transform: translateY(10px); } }
+.footer { margin-top: 56px; text-align: center; font-size: 12.5px; color: var(--faint); }
+.section-title { margin: 34px 0 14px; font: 600 23px/1.15 var(--display); }
+.section-title small { margin-left: 8px; font: 400 14px/1 var(--body); color: var(--muted); }
+
+/* beskeder ("bogen er tilføjet", "fortryd sletning") følger med skærmen i stedet for at stå øverst på siden */
+.notice {
+  position: fixed; left: 50%; bottom: 26px; z-index: 70; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 14px;
+  width: max-content; max-width: min(560px, calc(100vw - 24px)); padding: 12px 20px; border-radius: 20px;
+  font: 500 15.5px/1.3 var(--display); color: var(--ink);
+  border: 1px solid rgba(255, 255, 255, .22);
+  background: linear-gradient(180deg, #303C80, #1B2450);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 5px 0 var(--edge), 0 22px 44px rgba(0, 0, 0, .55);
+  animation: toast-in .45s var(--spring) both;
+}
+.notice:empty { display: none; }
+
+/* ---------- forside: tæller ---------- */
+.hero { padding-top: 26px; text-align: center; }
+.hero__sub { margin-top: 8px; font-size: 17px; color: var(--muted); }
+.hero__chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
+.hero__chips button.chip { cursor: pointer; }
+.hero__empty { margin-top: 14px; color: var(--muted); }
+
+/* ---------- forside: rumrejsen ---------- */
+.journey { position: relative; margin-top: 2px; }
+/* scenen går helt ud til skærmkanten, så den ligner et vindue ud i rummet og ikke et billede i en ramme */
+.journey__stage { position: relative; height: clamp(280px, 33vw, 430px); margin: 0 -28px; }
+.journey__bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; margin-top: 2px; }
+.journey__remaining { font: 500 20px/1.25 var(--display); color: var(--ink-soft); }
+.journey__remaining b { color: var(--gold); font-weight: 600; }
+.journey__actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.prize { max-width: min(320px, 100%); }
+.prize span { overflow: hidden; text-overflow: ellipsis; color: var(--gold-2); }
+
+/* ---------- forside: familien ---------- */
+.people { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 34px; }
+.person { border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); font: inherit; }
+
+/* ---------- forside: ny bog + logbog ---------- */
+.deck { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; margin-top: 34px; align-items: start; }
+.card__title { font: 600 24px/1.15 var(--display); }
+.card__hint { margin-top: 4px; color: var(--muted); }
+.add__who { margin: 20px 0 10px; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 18px; }
+.form-grid .full { grid-column: 1 / -1; }
+.form-grid .eyebrow { margin-bottom: 10px; }
+.add__submit { margin-top: 22px; }
+.add__later { margin-top: 14px; text-align: center; font-size: 14px; color: var(--muted); }
+.linklike { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* "Er det en af dem her?" — bøger fra læserens hylde, så man slipper for at taste */
+.add__shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding: 12px; border-radius: 16px; background: rgba(4, 7, 22, .4); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .5); }
+.add__shelf-label { width: 100%; font: 700 12px/1 var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.shelf-chip {
+  display: inline-flex; align-items: center; gap: 9px; max-width: 100%; padding: 5px 13px 5px 7px; border-radius: 13px;
+  font: 600 14.5px/1.15 var(--display); color: var(--ink); text-align: left;
+  border: 1.5px solid color-mix(in srgb, var(--c) 45%, transparent);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+  transition: transform .12s var(--spring), background .15s;
+}
+.shelf-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-chip .cover { margin: 0 4px 0 0; --w: 22px; --h: 31px; --d: 3px; }
+.shelf-chip:active { transform: scale(.96); }
+.shelf-chip[aria-pressed="true"] { color: #0B1026; background: var(--c); border-color: var(--c); }
+
+.logbook__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.logbook__count { font-size: 14px; color: var(--muted); }
+.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.filters .search { grid-column: 1 / -1; }
+.filters .field > span { margin-bottom: 4px; font-size: 12px; }
+.filters .field input, .filters .field select { min-height: 42px; padding: 8px 12px; border-radius: 12px; font-size: 14.5px; }
+.log { margin: 10px -8px 0; }
+.month-heading { margin: 20px 0 6px 10px; font: 700 12px/1 var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.log .month-heading:first-child { margin-top: 12px; }
+button.entry { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.entry:active { background: rgba(255, 255, 255, .08); }
+.entry__cover { position: relative; padding: 5px 5px 0 0; }
+.entry__cover .cover { margin-top: 0; }
+.log__empty { padding: 26px 12px; text-align: center; color: var(--muted); }
+
+/* ---------- boghylder ---------- */
+.shelf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-top: 24px; }
+.profile { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 330px); gap: 24px; align-items: center; margin-top: 20px; }
+.profile__avatar { position: relative; padding: 0; border: 0; border-radius: 50%; background: none; }
+.profile__avatar::after { /* lille blyant: figuren kan skiftes */
+  content: '✏️'; position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-size: 14px;
+  background: linear-gradient(180deg, var(--space-5), var(--space-4)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 2px 0 #10163A;
+}
+.profile__name { font: 600 32px/1.1 var(--display); }
+.profile__rank { margin-top: 6px; }
+.profile__next { margin: 12px 0 7px; font-size: 14px; color: var(--muted); }
+.profile__next b { color: var(--c); }
+.profile__medals-title { margin-bottom: 10px; }
+.avatar-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; justify-items: center; }
+.avatar-grid button { padding: 0; border: 0; border-radius: 50%; background: none; transition: transform .15s var(--spring); }
+.avatar-grid button[aria-pressed="true"] .avatar { box-shadow: inset 0 0 0 3px #fff, 0 0 0 4px var(--gold), 0 4px 0 color-mix(in srgb, var(--c) 48%, black), 0 10px 16px rgba(0, 0, 0, .4); }
+@media (hover: hover) { .avatar-grid button:hover { transform: translateY(-4px) scale(1.08); } }
+
+.reading-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.reading-list--single { grid-template-columns: minmax(0, 1fr); }
+.reading__note { margin-top: 8px; font-size: 14px; font-style: italic; color: var(--ink-soft); }
+.empty-state { display: grid; justify-items: center; gap: 12px; padding: 34px 22px; text-align: center; color: var(--muted); border: 2px dashed rgba(255, 255, 255, .16); border-radius: var(--r-l); }
+.empty-state__icon { font-size: 44px; line-height: 1; }
+.empty-state b { font: 600 20px/1.2 var(--display); color: var(--ink); }
+
+.bookcase { margin-top: 30px; padding: 22px 18px 4px; }
+/* "+"-bogen sidst på ønskehylden */
+.cover--add { align-items: center; justify-content: center; color: var(--muted); font: 600 13px/1.2 var(--display); text-align: center; background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .22); border-radius: 6px; }
+.cover--add::before, .cover--add::after { display: none; }
+.cover--add b { display: block; font-size: 34px; line-height: 1; color: var(--c); }
+
+/* skyder til en bogs "Færdig!"-ark: bogmærke-skyder */
+.bookmark { display: grid; gap: 14px; }
+.bookmark__row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bookmark__value { font: 600 34px/1 var(--display); }
+.bookmark__value small { font: 400 15px/1 var(--body); color: var(--muted); }
+input[type="range"].slider { width: 100%; height: 26px; margin: 0; background: transparent; accent-color: var(--c); cursor: pointer; }
+
+/* ---------- fælles dialoger: bog-detaljer, redigér, præmie ---------- */
+.sheet__error { padding: 10px 14px; border-radius: 12px; font-weight: 700; color: #2A0B05; background: var(--danger); }
+.sheet--form .form-grid { margin-top: 0; }
+.book-detail { display: flex; align-items: center; gap: 22px; }
+.book-detail .cover { flex: none; margin: 0 12px 0 0; }
+.book-detail__text { min-width: 0; }
+.book-detail__reaction { font-size: 44px; line-height: 1; }
+.book-detail__facts { margin-top: 10px; font: 500 17px/1.3 var(--display); color: var(--ink-soft); }
+.book-detail__comment { margin-top: 10px; font-style: italic; color: var(--muted); overflow-wrap: anywhere; }
+
+/* ---------- mindre skærme ---------- */
+@media (max-width: 1100px) {
+  .people { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile { grid-template-columns: auto minmax(0, 1fr); }
+  .profile__medals { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+  .deck { grid-template-columns: minmax(0, 1fr); }
+  .reading-list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  /* plads til bundbjælken med fanerne */
+  .app { padding: 16px 14px calc(112px + env(safe-area-inset-bottom, 0px)); }
+  .brand h1 { font-size: 23px; }
+  .journey__stage { margin: 0 -14px; height: clamp(250px, 74vw, 320px); }
+  .journey__bar { justify-content: center; text-align: center; }
+  .journey__remaining { width: 100%; }
+  .journey__actions { justify-content: center; }
+  .notice { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .section-title { margin-top: 28px; }
+}
+@media (max-width: 560px) {
+  .people { grid-template-columns: minmax(0, 1fr); }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 18px; }
+  .profile { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+  .profile__body { width: 100%; }
+  .profile__medals { width: 100%; max-width: 330px; }
+  .bookcase { padding: 16px 8px 2px; }
+  .hero__sub { font-size: 15.5px; }
+}
+
+/* ?still=1: frys al bevægelse (skærmbilleder og test). Varighed 0 i stedet for "none", så slut-tilstanden stadig gælder. */
+.still *, .still *::before, .still *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; transition-delay: 0s !important; }

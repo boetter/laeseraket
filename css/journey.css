@@ -1,0 +1,404 @@
+/* ==========================================================================
+   Rumrejsen på forsiden: værten (src/ui/journey.js) og 2D-banen.
+
+   Containeren får sin størrelse fra sidens CSS og skal være positioneret
+   (fx position: relative). Alt herinde ligger absolut ovenpå og ændrer
+   aldrig containerens størrelse.
+   ========================================================================== */
+
+.journey-host {
+  isolation: isolate;
+}
+
+/* ---------- mens 3D-scenen hentes: kun en blød, pulserende glød ---------- */
+.journey-loading {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 34% 42% at 50% 52%, rgba(124, 92, 255, 0.2), rgba(124, 92, 255, 0) 70%),
+    radial-gradient(ellipse 22% 26% at 30% 60%, rgba(255, 107, 53, 0.1), rgba(255, 107, 53, 0) 70%);
+  animation: journey-breathe 2.4s ease-in-out infinite;
+}
+
+.journey-host--static .journey-loading {
+  animation: none;
+}
+
+@keyframes journey-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ---------- 3D-scenen tones ind, når første billede er tegnet ---------- */
+.journey-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.journey-layer.is-visible {
+  opacity: 1;
+}
+
+.journey-host--static .journey-layer {
+  transition: none;
+}
+
+.journey-scene {
+  width: 100%;
+  height: 100%;
+}
+
+/* ==========================================================================
+   2D-banen: den rejse, familien har kendt siden august (fra den gamle app),
+   lodret centreret i containeren.
+   ========================================================================== */
+.track-frame {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  container-type: inline-size;
+  container-name: track;
+}
+
+.track {
+  --track-left: 70px;
+  --track-span: calc(100% - 156px);
+  --track-share: 0;
+  position: relative;
+  flex: 1 1 auto;
+  height: 216px;
+}
+
+.track-dash,
+.track-fill {
+  position: absolute;
+  left: var(--track-left);
+  top: 106px;
+}
+
+.track-dash {
+  right: 86px;
+  height: 3px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.22) 0 10px, transparent 10px 24px);
+  animation: track-dash 1.7s linear infinite;
+}
+
+.track-fill {
+  top: 105px;
+  width: calc(var(--track-span) * var(--track-share));
+  height: 5px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255, 107, 53, 0.15), var(--accent, #FF6B35));
+  box-shadow: 0 0 14px rgba(255, 107, 53, 0.55);
+  transition: width 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.track-start {
+  position: absolute;
+  left: 28px;
+  top: 82px;
+  width: 84px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted, #B7C1E5);
+}
+
+.track-start i {
+  display: block;
+  width: 52px;
+  height: 52px;
+  margin: auto;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #7DE8A4, #2E9E6B 55%, #1C5E45);
+}
+
+.track-mark {
+  --track-mark: 0;
+  position: absolute;
+  top: 98px;
+  left: calc(var(--track-left) + var(--track-span) * var(--track-mark));
+  transform: translateX(-50%);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted, #B7C1E5);
+}
+
+.track-mark i {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  border-radius: 50%;
+  background: #141B3C;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.track-mark.is-done i {
+  background: var(--gold, #FFC94D);
+  border-color: var(--gold, #FFC94D);
+  box-shadow: 0 0 12px rgba(255, 201, 77, 0.7);
+}
+
+.track-mark small {
+  display: block;
+  font-weight: 400;
+  color: #5B6693;
+}
+
+.track-mark--pulse i {
+  animation: track-mark-pulse 0.9s ease-out 2;
+}
+
+.track-planet-wrap {
+  position: absolute;
+  right: 20px;
+  top: 44px;
+  width: 132px;
+  text-align: center;
+}
+
+.track-planet {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  margin: auto;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--violet-2, #B79CFF), var(--violet, #7C5CFF) 55%, var(--violet-deep, #4630A8));
+  box-shadow: 0 0 18px 2px rgba(124, 92, 255, 0.35);
+  animation: track-glow 3.2s ease-in-out infinite;
+}
+
+.track-planet::after {
+  content: '';
+  position: absolute;
+  inset: 23px -17px;
+  border: 3px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  transform: rotate(-16deg);
+}
+
+.track-planet--party {
+  animation: track-glow-strong 0.8s ease-in-out 4;
+}
+
+.track-flag {
+  position: absolute;
+  left: 50%;
+  top: -20px;
+  width: 3px;
+  height: 26px;
+  background: #fff;
+}
+
+.track-flag::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  width: 24px;
+  height: 15px;
+  background: var(--accent, #FF6B35);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.track-prize-label {
+  margin-top: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted, #B7C1E5);
+}
+
+.track-rocket {
+  position: absolute;
+  top: 68px;
+  left: calc(var(--track-left) + var(--track-span) * var(--track-share));
+  z-index: 5;
+  margin-left: -14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: left 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.track-rocket-art svg {
+  display: block;
+  width: 110px;
+  filter: drop-shadow(0 8px 18px rgba(255, 107, 53, 0.35));
+  animation: track-bob 3.4s ease-in-out infinite;
+}
+
+.track-flame {
+  transform-origin: 16px 38px;
+  animation: track-flame 0.26s ease-in-out infinite;
+}
+
+.track-rocket--boost .track-flame {
+  animation: track-flame-boost 0.12s ease-in-out infinite;
+}
+
+.track-rocket--boost .track-rocket-art svg {
+  filter: drop-shadow(0 6px 22px rgba(255, 150, 60, 0.75));
+}
+
+/* Den gamle "flyer": guldtekst, der svæver op fra raketten. */
+.track-flyer {
+  position: absolute;
+  left: 60px;
+  top: -16px;
+  font: 600 19px 'Fredoka', system-ui, sans-serif;
+  white-space: nowrap;
+  color: var(--gold, #FFC94D);
+  transform: translateX(-50%);
+  animation: track-fly 1.7s forwards;
+}
+
+/* Når setShare ikke skal animeres (første visning, still, reduceret bevægelse). */
+.track--instant .track-fill,
+.track--instant .track-rocket {
+  transition: none;
+}
+
+.track-frame--paused *,
+.track-frame--paused *::before,
+.track-frame--paused *::after {
+  animation-play-state: paused;
+}
+
+.track-frame--static *,
+.track-frame--static *::before,
+.track-frame--static *::after {
+  animation: none;
+  transition: none;
+}
+
+@keyframes track-dash {
+  to {
+    background-position-x: -24px;
+  }
+}
+
+@keyframes track-bob {
+  0%,
+  100% {
+    transform: translateY(-4px);
+  }
+  50% {
+    transform: translateY(5px);
+  }
+}
+
+@keyframes track-flame {
+  50% {
+    transform: scaleX(0.5) scaleY(0.72);
+  }
+}
+
+@keyframes track-flame-boost {
+  0%,
+  100% {
+    transform: scaleX(1.9) scaleY(1.3);
+  }
+  50% {
+    transform: scaleX(1.35) scaleY(1.1);
+  }
+}
+
+@keyframes track-glow {
+  50% {
+    box-shadow: 0 0 34px 10px rgba(124, 92, 255, 0.6);
+  }
+}
+
+@keyframes track-glow-strong {
+  0%,
+  100% {
+    box-shadow: 0 0 18px 2px rgba(124, 92, 255, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 60px 24px rgba(155, 120, 255, 0.9), 0 0 24px 6px rgba(255, 201, 77, 0.7);
+  }
+}
+
+@keyframes track-mark-pulse {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(1.8);
+    box-shadow: 0 0 22px 8px rgba(255, 201, 77, 0.85);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes track-fly {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -56px);
+  }
+}
+
+/* Samme trin som den gamle app, men målt på containeren i stedet for vinduet. */
+@container track (max-width: 880px) {
+  .track {
+    transform: scale(0.85);
+  }
+}
+
+@container track (max-width: 590px) {
+  .track {
+    --track-left: 52px;
+    --track-span: calc(100% - 120px);
+    margin: 0 -34px;
+    transform: scale(0.72);
+  }
+
+  .track-planet-wrap {
+    right: 0;
+  }
+
+  .track-start {
+    left: 10px;
+  }
+
+  .track-dash {
+    right: 68px;
+  }
+
+  .track-mark {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journey-loading,
+  .track-frame *,
+  .track-frame *::before,
+  .track-frame *::after {
+    animation: none;
+    transition: none;
+  }
+
+  .journey-layer {
+    transition: none;
+  }
+}

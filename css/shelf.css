@@ -1,0 +1,62 @@
+/* ==========================================================================
+   Boghylder — det, som css/app.css og css/kit.css ikke allerede har.
+   Sidens opbygning (.shelf-head, .profile, .reading-list, .bookcase …) bor i app.css.
+   ========================================================================== */
+
+/* lange titler (70 tegn, eller ét ord på 30 tegn) må aldrig skubbe kortene ud over skærmen */
+.reading__title, .reading__author, .reading__note, .profile__name { overflow-wrap: anywhere; hyphens: auto; }
+.reading__body { min-width: 0; }
+
+/* "⋯" og "Sidetal ukendt" skal kunne rammes af en barnefinger: mindst 44 × 44 */
+.shelf-more.btn--icon.btn--small { width: 44px; min-height: 44px; }
+.shelf-unknown { min-height: 44px; margin: -12px 0; padding: 0 2px; font-size: 14px; }
+.reading__body:has(.shelf-unknown) .reading__actions { margin-top: 14px; }
+
+/* hovedet: på telefonen står de fire læsere i et 2 × 2-gitter, og knappen fylder hele bredden */
+@media (max-width: 560px) {
+  .shelf-head { margin-top: 16px; }
+  .shelf-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .shelf-pick .btn { min-width: 0; }
+  .shelf-head > .btn { width: 100%; }
+}
+
+/* ---------- ark ---------- */
+
+/* bogmærket: stort tal, skyder, sidefelt og hurtig-knapper */
+.shelf-mark__row { align-items: flex-end; }
+.shelf-mark__row .field { flex: 1 1 120px; max-width: 180px; }
+.shelf-mark__steps { display: flex; gap: 8px; }
+.shelf-mark__step { min-width: 64px; padding: 0 14px; }
+.shelf-sheet .bookmark__value { color: var(--c); text-shadow: 0 0 22px color-mix(in srgb, var(--c) 45%, transparent); }
+.shelf-sheet .bookmark__value small { margin-left: 2px; }
+
+/* færdig: bogen, der sendes afsted */
+.shelf-finish__book { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 18px; background: rgba(4, 7, 22, .4); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .5); }
+.shelf-finish__book .cover { margin: 8px 8px 0 0; }
+.shelf-finish__text { display: grid; gap: 4px; min-width: 0; }
+.shelf-finish__text b { font: 600 19px/1.2 var(--display); overflow-wrap: anywhere; }
+.shelf-finish__text span { color: var(--muted); overflow-wrap: anywhere; }
+
+/* "⋯": tre store valg under hinanden */
+.shelf-choices__list { display: grid; gap: 14px; }
+.shelf-choices__list .btn { justify-content: flex-start; white-space: normal; text-align: left; }
+.shelf-sheet .sheet__title, .shelf-sheet .sheet__lead { overflow-wrap: anywhere; }
+
+/* ønskebogen: hologrammet stort */
+.shelf-wish .cover { --w: 118px; --h: 168px; --d: 14px; }
+.shelf-wish .cover__title { font-size: calc(16px * var(--fit, 1)); }
+.shelf-wish__hint { margin-top: 10px; font-size: 14px; color: var(--muted); }
+
+/* figurerne: 16 hjelme i fire kolonner — lidt mindre på telefonen, så de kan være der */
+.shelf-avatars { margin-top: 4px; }
+.shelf-avatars button { min-width: 44px; min-height: 44px; }
+@media (max-width: 560px) {
+  .shelf-avatars { gap: 12px 8px; }
+  .shelf-avatars .avatar--big { width: 66px; height: 66px; font-size: 32px; }
+}
+
+/* medaljen: mønten stort, ord og rør under */
+.shelf-medal__body { display: grid; justify-items: center; gap: 16px; padding: 6px 0 4px; text-align: center; }
+.shelf-medal__words { font: 600 20px/1.25 var(--display); color: var(--ink); }
+.shelf-medal__body .tube { width: min(100%, 320px); }
+.shelf-medal .medal--big:not(.medal--locked) { box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .5), inset 0 -8px 10px rgba(0, 0, 0, .22), 0 5px 0 var(--m4), 0 0 40px rgba(255, 201, 77, .45); }
