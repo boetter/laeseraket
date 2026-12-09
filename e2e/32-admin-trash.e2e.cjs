@@ -42,6 +42,27 @@ module.exports = {
     assert.equal(restored.books.find(entry => entry.id === book.id).deletedAt, null);
     await helpers.waitUntil(() => helpers.serverOperations(server).some(op => op.book?.id === book.id && op.book.deletedAt === null), 'gendannelsen nåede ikke serveren');
 
+    // Et tryk på "Gendan" kan fortrydes: bogen ryger tilbage i papirkurven, og tallet med den.
+    const restoredAt = restored.books.find(entry => entry.id === book.id).updatedAt;
+    await page.locator('#notice button', { hasText: 'Fortryd' }).click();
+    await helpers.waitForText(page, '#notice', '“Brødrene Løvehjerte” ligger i papirkurven igen.');
+    await row.waitFor();
+    const regretted = await tools.storedState(page, helpers);
+    assert.equal(tools.visiblePages(regretted), 9673);
+    assert.ok(regretted.books.find(entry => entry.id === book.id).deletedAt > restoredAt);
+    await helpers.waitUntil(() => helpers.serverOperations(server).some(op => op.book?.id === book.id && op.book.deletedAt > restoredAt), 'fortrydelsen nåede ikke serveren');
+    // … og så gendannes den igen, så resten af scenariet kan regne med den.
+    await row.getByRole('button').click();
+    await helpers.waitForText(page, '#notice', '“Brødrene Løvehjerte” er tilbage i logbogen.');
+    await helpers.waitUntil(async () => tools.visiblePages(await tools.storedState(page, helpers)) === 9673 + 212, 'bogen kom ikke tilbage');
+
+    await shelfRow.getByRole('button', { name: /Sæt tilbage/ }).click();
+    await helpers.waitForText(page, '#notice', 'står på hylden igen');
+    await helpers.waitUntil(async () => (await shelfRow.count()) === 0, 'hyldebogen forsvandt ikke fra papirkurven');
+    // Også her kan man fortryde — med tastaturet (Ctrl+Z), fordi knappen er en "Fortryd".
+    await page.keyboard.press('Control+z');
+    await helpers.waitForText(page, '#notice', '“Pippi Langstrømpe” ligger i papirkurven igen.');
+    await shelfRow.waitFor();
     await shelfRow.getByRole('button', { name: /Sæt tilbage/ }).click();
     await helpers.waitForText(page, '#notice', 'står på hylden igen');
     await helpers.waitUntil(async () => (await shelfRow.count()) === 0, 'hyldebogen forsvandt ikke fra papirkurven');

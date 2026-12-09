@@ -393,3 +393,32 @@ test('én forgiftet, meget dyb operation i lageret tager ikke familiens logbog m
   assert.deepEqual(totals(state.books), expected);
   assert.ok(!state.books.some(entry => entry.id === poison.book.id));
 });
+
+test('nye operationer skal bære stempler, som en rigtig klient skriver — det gemte læses løst som før', async () => {
+  const blobs = createMemoryBlobs();
+  const deps = { getStore: blobs.getStore, now: FIXED_NOW };
+  const odd = ['Wed, 01 Jan 2020 00:00:00 GMT', '9999-12-31T23:59:59.999Z', 'december 3, 2026', '2026-08-10T10:00:00Z', '2100-01-01T00:00:00.000Z'];
+  const item = createShelfItem({ reader: 'hugo', status: 'reading', title: 'Momo', pages: 200 }, '2026-12-01T10:00:00.000Z', stableUuid('hylde'));
+  for (const stamp of odd) {
+    const variants = [
+      { ...upsert, operationId: stableUuid(`a${stamp}`), book: { ...book, updatedAt: stamp } },
+      { ...upsert, operationId: stableUuid(`b${stamp}`), createdAt: stamp },
+      { ...upsert, operationId: stableUuid(`c${stamp}`), book: { ...book, deletedAt: stamp } },
+      { operationId: stableUuid(`d${stamp}`), type: 'shelf', createdAt: item.createdAt, item: { ...item, finishedAt: stamp } },
+      { operationId: stableUuid(`e${stamp}`), type: 'profile', createdAt: item.createdAt, updatedAt: stamp, reader: 'hugo', avatar: '👽' },
+      { operationId: stableUuid(`f${stamp}`), type: 'settings', createdAt: item.createdAt, updatedAt: stamp, prize: 'Spam' }
+    ];
+    for (const operation of variants) {
+      const response = await handleOperations(post(operation), deps);
+      assert.equal(response.status, 422, JSON.stringify(operation));
+      assert.equal(typeof (await response.json()).error, 'string');
+    }
+  }
+  assert.deepEqual(blobs.dump(), {}, 'intet er skrevet');
+  // Det, der allerede ligger i lageret (fx fra før reglen), læses præcis som før.
+  const stored = { ...upsert, operationId: stableUuid('gammel'), createdAt: 'december 3, 2026', book: { ...book, updatedAt: 'Wed, 01 Jan 2020 00:00:00 GMT' } };
+  await blobs.getStore(STORE_NAME).setJSON(`operations/${stored.operationId}`, stored);
+  const state = await readState(blobs);
+  assert.deepEqual(state.books, [stored.book]);
+  assert.deepEqual(state.books, mergeOperations([stored]).books);
+});

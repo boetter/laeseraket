@@ -18,6 +18,10 @@ export const UI_KEY = 'familielaeseraket-ui-v1';
 // Den største operation serveren tager imod (bytes som UTF-8 JSON). Klienten bruger samme grænse,
 // så den aldrig gemmer en ændring, som serveren altid vil afvise.
 export const MAX_OPERATION_BYTES = 16_384;
+// Et nyt versionsstempel skal ligge før denne dato. Grænsen følger bevidst ikke uret: enheder med
+// forkert dato (børn stiller den frem i spil) skal blive ved med at virke. Den holder kun absurde
+// stempler ude, som ellers ville gøre en post umulig at rette eller slette.
+export const STAMP_LIMIT = '2100-01-01T00:00:00.000Z';
 
 // Rangstigen går efter færdiglæste sider, så der altid er et næste trin inden for rækkevidde.
 export const RANKS = [

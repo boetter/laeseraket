@@ -1,4 +1,4 @@
-import { AVATARS, EMOJIS, MAX_OPERATION_BYTES, READERS, SHELF_STATUSES } from './config.js';
+import { AVATARS, EMOJIS, MAX_OPERATION_BYTES, READERS, SHELF_STATUSES, STAMP_LIMIT } from './config.js';
 
 // Valideringsreglerne findes kun her. Serveren (netlify/functions/validation.mjs)
 // importerer dem, så klient og server aldrig kan blive uenige om en post.
@@ -101,6 +101,30 @@ export const validateOperation = guarded(operation => {
     return error ? failure(error) : { ok: true };
   }
   return failure('Ukendt eller ugyldig operation');
+}, () => failure('Ukendt eller ugyldig operation'));
+
+// Et stempel, som en rigtig klient skriver: præcis Date#toISOString med firecifret år og før
+// STAMP_LIMIT. Andre former sorterer forkert som tekst (bogstaver efter cifre, år 9999), så ingen
+// senere rettelse kan vinde over dem, og posten kan hverken rettes eller slettes.
+const YEAR = /^\d{4}-/;
+export const realStamp = value => canonical(value) && YEAR.test(value) && value < STAMP_LIMIT;
+const realOrEmpty = value => value == null || realStamp(value);
+
+function stampsOf(operation) {
+  const { book, item } = operation;
+  if (operation.type === 'upsert') return { required: [book.createdAt, book.updatedAt], optional: [book.deletedAt] };
+  if (operation.type === 'shelf') return { required: [item.createdAt, item.updatedAt], optional: [item.startedAt, item.finishedAt, item.deletedAt] };
+  return { required: [operation.updatedAt], optional: [] };
+}
+
+// Reglen for NYE operationer: serverens POST, appens egne ændringer og importen. Det, der allerede
+// er gemt, læses stadig med validateOperation og de løse regler, så intet gemt forsvinder.
+export const validateNewOperation = guarded(operation => {
+  const result = validateOperation(operation);
+  if (!result.ok) return result;
+  const { required, optional } = stampsOf(operation);
+  if (!realStamp(operation.createdAt) || !required.every(realStamp) || !optional.every(realOrEmpty)) return failure('Versionsdatoen er ugyldig');
+  return result;
 }, () => failure('Ukendt eller ugyldig operation'));
 
 // Profiler læses kun gennem READERS-listen, så nøgler som "__proto__" aldrig
@@ -226,6 +250,58 @@ export function applyOperation(state, operation) {
     return mergeStates(next, { profiles: { [op.reader]: { avatar: op.avatar, updatedAt: op.updatedAt } } });
   }
   return next;
+}
+
+// Mange operationer på én gang (en import): præcis samme resultat som at lægge dem på én ad gangen
+// med applyOperation, men i ét gennemløb. applyOperation renser og fletter hele tilstanden for hver
+// operation, og det gør en stor fil kvadratisk langsom. Mellemtilstandene er kun til regning; den
+// sidste operation lægges på med applyOperation selv, så resultatet får nøjagtig samme form.
+export function applyOperations(state, operations) {
+  const list = Array.isArray(operations) ? operations : [];
+  if (!list.length) return state;
+  const base = sanitizeState(state);
+  // Indtil den første fletning står tilstanden, som sanitizeState gav den (også med dubletter).
+  let books = base.books;
+  let shelf = base.shelf;
+  let celebrated = base.celebrated;
+  let merged = false;
+  const { profiles } = base;
+  let { prize, prizeUpdatedAt } = base;
+  const merge = () => {
+    if (merged) return;
+    merged = true;
+    books = new Map(books.map(book => [book.id, book]));
+    shelf = new Map(shelf.map(item => [item.id, item]));
+    celebrated = [...new Set(celebrated)];
+  };
+  const put = (records, record) => {
+    const existing = records.get(record.id);
+    if (!existing || record.updatedAt > existing.updatedAt) records.set(record.id, record);
+  };
+  for (const operation of list.slice(0, -1)) {
+    const op = isObject(operation) ? operation : {};
+    if (op.type === 'upsert' && validBook(op.book)) {
+      merge();
+      put(books, op.book);
+    } else if (op.type === 'settings' && typeof op.prize === 'string') {
+      merge();
+      // Samme sammenligning som mergeStates — også når stemplet ikke er tekst.
+      if ((op.updatedAt || '') > prizeUpdatedAt) {
+        prize = op.prize.slice(0, 200);
+        prizeUpdatedAt = typeof op.updatedAt === 'string' ? op.updatedAt : '';
+      }
+    } else if (op.type === 'shelf' && validShelfItem(op.item)) {
+      merge();
+      put(shelf, op.item);
+    } else if (op.type === 'profile' && knownReader(op.reader)) {
+      merge();
+      const candidate = { avatar: op.avatar, updatedAt: op.updatedAt };
+      if (validProfile(candidate) && (!profiles[op.reader] || candidate.updatedAt > profiles[op.reader].updatedAt)) profiles[op.reader] = candidate;
+    }
+  }
+  const values = records => (merged ? [...records.values()] : records);
+  const before = { books: values(books), shelf: values(shelf), profiles, prize, prizeUpdatedAt, celebrated, muted: base.muted };
+  return applyOperation(before, list.at(-1));
 }
 
 export const visibleBooks = state => state.books.filter(book => !book.deletedAt);

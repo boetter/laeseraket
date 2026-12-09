@@ -6,7 +6,7 @@ import { visibleBooks } from '../state.js';
 import { button, el, plural } from './dom.js';
 import { openSheet } from './kit.js';
 import { errorLine } from './sheets.js';
-import { backupFileName, buildCsv, importCount, importSummary, looksLikeBackup } from './admin-text.js';
+import { backupFileName, buildCsv, importCount, importSummary, looksLikeBackup, unwrapBackup } from './admin-text.js';
 
 const UNREADABLE = 'Filen kunne ikke læses. Er det en kopi fra Læseraketten?';
 
@@ -59,7 +59,8 @@ async function readFile(ctx, input) {
   if (!file) return;
   let candidate = null;
   try {
-    candidate = JSON.parse(await file.text());
+    // Kopien fra før opdateringen ("Hent sikkerhedskopien") pakkes ud, så den kan læses ind som alle andre.
+    candidate = unwrapBackup(JSON.parse(await file.text()));
   } catch {
     candidate = null;
   } finally {

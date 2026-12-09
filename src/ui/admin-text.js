@@ -32,6 +32,45 @@ export function looksLikeBackup(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && (Array.isArray(value.books) || Array.isArray(value.shelf));
 }
 
+// "Hent sikkerhedskopien" giver filen { savedAt, state: "<tilstanden som tekst>", outbox: "<udbakken som tekst>" | null }.
+// Den læses ind som enhedens tilstand dengang plus de ændringer, der ventede i udbakken — derefter
+// går den gennem samme forhåndsvisning og fletning efter id som enhver anden kopi.
+// Alt andet kommer uændret tilbage.
+export function unwrapBackup(value) {
+  const isPlain = entry => Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry);
+  if (!isPlain(value) || typeof value.state !== 'string' || !('savedAt' in value)) return value;
+  const parse = text => {
+    try {
+      return typeof text === 'string' ? JSON.parse(text) : text;
+    } catch {
+      return null;
+    }
+  };
+  const list = entry => (Array.isArray(entry) ? entry : []);
+  const inner = isPlain(parse(value.state)) ? parse(value.state) : {};
+  const books = [...list(inner.books)];
+  const shelf = [...list(inner.shelf)];
+  // Kun familiens egne læsere bliver nøgler, så "__proto__" og lignende aldrig følger med.
+  const profiles = {};
+  for (const { id } of READERS) {
+    if (isPlain(inner.profiles) && Object.hasOwn(inner.profiles, id)) profiles[id] = inner.profiles[id];
+  }
+  let { prize, prizeUpdatedAt } = inner;
+  for (const operation of list(parse(value.outbox)).filter(isPlain)) {
+    if (operation.type === 'upsert') books.push(operation.book);
+    if (operation.type === 'shelf') shelf.push(operation.item);
+    const known = READERS.some(reader => reader.id === operation.reader);
+    if (operation.type === 'profile' && known && typeof operation.updatedAt === 'string' && !(profiles[operation.reader]?.updatedAt >= operation.updatedAt)) {
+      profiles[operation.reader] = { avatar: operation.avatar, updatedAt: operation.updatedAt };
+    }
+    if (operation.type === 'settings' && typeof operation.prize === 'string' && typeof operation.updatedAt === 'string' && operation.updatedAt > (typeof prizeUpdatedAt === 'string' ? prizeUpdatedAt : '')) {
+      prize = operation.prize;
+      prizeUpdatedAt = operation.updatedAt;
+    }
+  }
+  return { ...inner, books, shelf, profiles, prize, prizeUpdatedAt };
+}
+
 // Hvor mange poster en import vil sende (samme optælling som importOperations i actions.js).
 export const importCount = plan => plan.books.fresh.length + plan.shelf.fresh.length + plan.profiles.length + (plan.prize ? 1 : 0);
 

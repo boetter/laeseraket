@@ -106,17 +106,21 @@ function trashCard(ctx) {
   let signature = null;
 
   // Når en række forsvinder, flyttes fokus til nabo-knappen, så tastaturet ikke taber tråden.
-  function restore(id, run, message) {
+  // Et tryk kan ændre familiens tal, så beskeden har altid en "Fortryd", der lægger posten tilbage
+  // i papirkurven — som alle andre ændringer i appen.
+  function restore(id, run, message, undo) {
     const rows = [...list.querySelectorAll('[data-id]')];
     const index = rows.findIndex(row => row.dataset.id === id);
     const result = run();
     if (!result.ok) return ctx.announce(result.error);
     ctx.fx.pop();
-    ctx.announce(message);
+    ctx.announce(message, { action: { label: 'Fortryd', undo: true, run: undo } });
     const left = [...list.querySelectorAll('[data-id]')].filter(row => row.dataset.id !== id);
     const next = left[index] || left[index - 1] || null;
     return (next?.querySelector('button') || heading).focus({ preventScroll: true });
   }
+
+  const regret = (result, message) => ctx.announce(result.ok ? message : result.error);
 
   function paint(state) {
     const books = trashedBooks(state.books);
@@ -127,12 +131,14 @@ function trashCard(ctx) {
     const parts = [];
     if (books.length) {
       parts.push(el('ul', { class: 'admin-trash__list', 'aria-label': 'Slettede bøger' }, books.map(book => trashRow(book, bookMeta(book), 'Gendan',
-        () => restore(book.id, () => ctx.actions.restoreBook(book.id), `“${book.title}” er tilbage i logbogen.`)))));
+        () => restore(book.id, () => ctx.actions.restoreBook(book.id), `“${book.title}” er tilbage i logbogen.`,
+          () => regret(ctx.actions.trashBook(book.id), `“${book.title}” ligger i papirkurven igen.`))))));
     }
     if (shelf.length) {
       parts.push(el('h3', { class: 'admin-subtitle' }, 'Fjernet fra boghylderne'));
       parts.push(el('ul', { class: 'admin-trash__list' }, shelf.map(item => trashRow(item, shelfMeta(item), 'Sæt tilbage',
-        () => restore(item.id, () => ctx.actions.restoreShelfItem(item.id), `“${item.title}” står på hylden igen.`)))));
+        () => restore(item.id, () => ctx.actions.restoreShelfItem(item.id), `“${item.title}” står på hylden igen.`,
+          () => regret(ctx.actions.removeShelfItem(item.id), `“${item.title}” ligger i papirkurven igen.`))))));
     }
     if (!parts.length) parts.push(el('p', { class: 'admin-trash__empty' }, [el('span', { 'aria-hidden': 'true' }, '✨ '), 'Papirkurven er tom.']));
     list.replaceChildren(...parts);

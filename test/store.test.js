@@ -557,3 +557,32 @@ test('synchronize() er stadig én runde: én POST og én GET for én ventende op
   assert.equal(result.books[0].title, 'Gammel API');
   assert.deepEqual(JSON.parse(values.get(OUTBOX_KEY)), []);
 });
+
+test('fuldt lager: det hentede vises alligevel, status siger online — og enhedens egne ændringer afvises stadig helt', async () => {
+  const remoteBook = createBook({ title: 'Fra den anden enhed', author: '', pages: 111, reader: 'marie', emoji: '🤩', comment: '', date: '2026-12-08' }, '2026-12-08T10:00:00.000Z', stableUuid('fuld-disk'));
+  const server = fakeServer({ operations: [...familyOperations, { operationId: stableUuid('fuld-disk-op'), type: 'upsert', createdAt: remoteBook.updatedAt, book: remoteBook }] });
+  const storage = fakeStorage({ [STORAGE_KEY]: JSON.stringify(familyState) });
+  const changes = [];
+  const statuses = [];
+  const store = createStore({ storage, fetch: server.fetch, events: null, onChange: state => changes.push(state), onStatus: status => statuses.push(status) });
+  const saved = storage.values.get(STORAGE_KEY);
+  storage.setItem = () => { throw new DOMException('Lageret er fuldt', 'QuotaExceededError'); };
+  const status = await store.sync();
+  assert.equal(status.phase, 'online');
+  assert.equal(status.storageFull, true);
+  assert.equal(statuses.at(-1).phase, 'online');
+  assert.ok(store.getState().books.some(book => book.id === remoteBook.id), 'den nye bog er i tilstanden');
+  assert.ok(changes.at(-1).books.some(book => book.id === remoteBook.id), 'visningen har fået den');
+  assert.equal(storage.values.get(STORAGE_KEY), saved, 'lageret er urørt');
+  // En ændring på enheden selv gemmes ikke halvt: den afvises, og intet ændres.
+  const before = store.getState();
+  assert.throws(() => store.commit({ operationId: stableUuid('lokal'), type: 'upsert', createdAt: '2026-12-09T10:00:00.000Z', book: { ...remoteBook, id: stableUuid('lokal-bog') } }));
+  assert.equal(store.getState(), before);
+  assert.equal(storage.values.get(OUTBOX_KEY), undefined);
+  // Når der er plads igen, gemmes det hentede ved næste runde, og meldingen forsvinder.
+  delete storage.setItem;
+  storage.setItem = (key, value) => storage.values.set(key, String(value));
+  const again = await store.sync();
+  assert.equal(again.storageFull, false);
+  assert.ok(storage.json(STORAGE_KEY).books.some(book => book.id === remoteBook.id));
+});

@@ -1,4 +1,4 @@
-import { emptyState, mergeOperations, validateOperation } from '../../src/state.js';
+import { emptyState, mergeOperations, validateNewOperation } from '../../src/state.js';
 import { LEGACY_BLOB_KEY, LEGACY_STORE, migrateLegacyState } from '../../src/legacy.js';
 import { MAX_OPERATION_BYTES } from '../../src/config.js';
 import { buildPack, countPackable, OPERATION_PREFIX, PACK_MAX_BYTES, PACK_MIN_NEW, packedCopy, readPack, writePack } from './pack.mjs';
@@ -75,7 +75,8 @@ export async function handleOperations(request, { getStore, now = () => new Date
     return json({ error: 'Ugyldig JSON' }, 400);
   }
   if (tooDeep(operation)) return json({ error: 'Operationen er for dybt indlejret' }, 422);
-  const result = validateOperation(operation);
+  // Nye operationer skal også bære stempler, som en rigtig klient skriver. Det gemte læses løst som før.
+  const result = validateNewOperation(operation);
   if (!result.ok) return json({ error: result.error }, 422);
   const store = getStore(STORE_NAME);
   // UUID-nøgler gør skrivninger fra flere enheder append-only i stedet for sidste-skriver-vinder.

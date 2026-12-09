@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_OPERATION_BYTES, OUTBOX_KEY, STORAGE_KEY } from '../src/config.js';
 import { LEGACY_PRIZE_TIME } from '../src/legacy.js';
-import { mergeStates, operationFits, sanitizeState, validateOperation, visibleBooks, visibleShelf } from '../src/state.js';
+import { mergeStates, operationFits, sanitizeState, validateNewOperation, validateOperation, visibleBooks, visibleShelf } from '../src/state.js';
 import { createStore } from '../src/store.js';
 import { createActions, importOperations, importPlan, stampAfter } from '../src/ui/actions.js';
 import { expected, familyState } from '../fixtures/family.js';
@@ -121,6 +121,33 @@ test('en rettelse vinder, selv om den gamle version er stemplet af et ur, der g�
   assert.equal(pages(mergeStates(skewed, store.getState())), 0);
 });
 
+test('en post med et stempel, ingen rigtig klient skriver, giver en ærlig fejl i stedet for "gemt"', () => {
+  const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
+  const stamps = ['Wed, 01 Jan 2020 00:00:00 GMT', '9999-12-31T23:59:59.999Z', 'december 3, 2026'];
+  const books = ids.map((id, index) => ({ id, ...BOOK, createdAt: '2026-12-01T00:00:00.000Z', updatedAt: stamps[index], deletedAt: null }));
+  const item = { id: '44444444-4444-4444-8444-444444444444', reader: 'hugo', status: 'reading', title: 'Momo', author: '', pages: 200, progress: 10, note: '', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '9999-12-31T23:59:59.999Z', startedAt: null, finishedAt: null, deletedAt: null };
+  const poisoned = { ...sanitizeState({}), books, shelf: [item], profiles: { hugo: { avatar: '👽', updatedAt: '9999-12-31T23:59:59.999Z' } }, prize: 'Spam', prizeUpdatedAt: 'Wed, 01 Jan 2020 00:00:00 GMT' };
+  const { store, actions } = device(poisoned);
+  const before = structuredClone(store.getState());
+  const results = [
+    ...ids.flatMap(id => [actions.trashBook(id), actions.editBook(id, { pages: 5 }), actions.restoreBook(id)]),
+    actions.updateShelfItem(item.id, { progress: 50 }), actions.removeShelfItem(item.id),
+    actions.finishFromShelf(item.id, { pages: 200, date: '2026-12-08', emoji: '🤩' }),
+    actions.setAvatar('hugo', '🦊'), actions.setPrize('Biffen')
+  ];
+  for (const result of results) {
+    assert.equal(result.ok, false);
+    assert.match(result.error, /forkert dato/);
+  }
+  const after = store.getState();
+  assert.deepEqual(after.books, before.books);
+  assert.deepEqual(after.profiles, before.profiles);
+  assert.equal(after.prize, 'Spam');
+  assert.deepEqual(after.shelf, before.shelf);
+  // Almindelige poster ved siden af virker som altid.
+  assert.equal(actions.addBook(BOOK).ok, true);
+});
+
 test('editBook med ugyldige felter ændrer ingenting', () => {
   const { store, actions, outbox } = device();
   const { book } = actions.addBook(BOOK);
@@ -128,6 +155,55 @@ test('editBook med ugyldige felter ændrer ingenting', () => {
   assert.equal(actions.editBook('findes-ikke', BOOK).ok, false);
   assert.deepEqual(store.getState().books, [book]);
   assert.equal(outbox().length, 1);
+});
+
+test('editBook med kun kommentaren beholder et nyere sidetal fra en anden enhed', () => {
+  const first = device();
+  const { book } = first.actions.addBook(BOOK);
+  // En anden enhed retter sidetallet, og rettelsen når hertil, mens formularen står åben.
+  const second = device(first.store.getState());
+  assert.equal(second.actions.editBook(book.id, { pages: 200 }).ok, true);
+  first.store.commit(second.outbox().at(-1));
+  assert.equal(first.store.getState().books[0].pages, 200);
+  const result = first.actions.editBook(book.id, { comment: 'Vildt sjov!' });
+  assert.equal(result.ok, true);
+  const stored = first.store.getState().books.find(entry => entry.id === book.id);
+  assert.equal(stored.pages, 200);
+  assert.equal(stored.comment, 'Vildt sjov!');
+  assert.equal(stored.title, BOOK.title);
+  assert.equal(pages(first.store.getState()), 200);
+  assert.deepEqual(validateOperation(first.outbox().at(-1)), { ok: true });
+});
+
+test('editBook ignorerer ukendte felter og felter uden for bogens indhold', () => {
+  const { store, actions } = device();
+  const { book } = actions.addBook(BOOK);
+  const result = actions.editBook(book.id, {
+    comment: 'Ny', id: '22222222-2222-4222-8222-222222222222', createdAt: '2020-01-01T00:00:00.000Z',
+    updatedAt: '2099-01-01T00:00:00.000Z', deletedAt: '2026-12-01T00:00:00.000Z', ekstra: 'hemmelig'
+  });
+  assert.equal(result.ok, true);
+  const stored = store.getState().books[0];
+  assert.deepEqual(Object.keys(stored).sort(), Object.keys(book).sort());
+  assert.equal(stored.id, book.id);
+  assert.equal(stored.createdAt, book.createdAt);
+  assert.equal(stored.deletedAt, null);
+  assert.ok(stored.updatedAt > book.updatedAt && stored.updatedAt < '2099');
+  assert.deepEqual({ ...stored, comment: '', updatedAt: book.updatedAt }, book);
+});
+
+test('editBook uden ændrede felter skriver intet, men svarer ok', () => {
+  const { store, actions, outbox, storage } = device();
+  const { book } = actions.addBook(BOOK);
+  const saved = storage.values.get(STORAGE_KEY);
+  for (const fields of [{}, { pages: 96, title: 'Gummi-Tarzan' }, { ...BOOK }, { pages: '96', ekstra: 1 }]) {
+    const result = actions.editBook(book.id, fields);
+    assert.equal(result.ok, true, JSON.stringify(fields));
+    assert.deepEqual(result.book, book);
+  }
+  assert.deepEqual(store.getState().books, [book]);
+  assert.equal(outbox().length, 1);
+  assert.equal(storage.values.get(STORAGE_KEY), saved);
 });
 
 test('trashBook og restoreBook: bogen forsvinder fra tallet og kommer uændret tilbage', () => {
@@ -306,6 +382,65 @@ test('addBook kobler ikke til en anden læsers hyldebog', () => {
   assert.equal(visibleShelf(store.getState()).length, 1, 'Hugos hyldebog står der stadig');
 });
 
+// Hugo skriver titlen på sin hyldebog her, mens den bliver sendt afsted fra en anden enhed.
+function finishedElsewhere() {
+  const here = device();
+  const { item } = here.actions.addShelfItem({ reader: 'alfred', status: 'reading', title: 'Gummi-Tarzan', pages: 96, progress: 34 });
+  const there = device(here.store.getState());
+  assert.equal(there.actions.finishFromShelf(item.id, { pages: 96, date: '2026-12-08', emoji: '🤩' }).ok, true);
+  const [upsert, shelf] = there.outbox().slice(-2);
+  return { here, item, upsert, shelf };
+}
+
+const sentOnce = (here, item) => {
+  assert.equal(visibleBooks(here.store.getState()).length, 1);
+  assert.equal(pages(here.store.getState()), 96);
+  assert.equal(here.store.getState().books[0].id, item.id);
+};
+
+test('addBook til en hyldebog, der er sendt afsted fra en anden enhed, tæller ikke siderne to gange', () => {
+  const { here, item, upsert, shelf } = finishedElsewhere();
+  here.store.commit([upsert, shelf]);
+  const before = here.outbox().length;
+  const result = here.actions.addBook(BOOK, { shelfItemId: item.id });
+  assert.deepEqual(result, { ok: false, already: true, error: '“Gummi-Tarzan” er allerede sendt afsted — siderne tæller med.' });
+  sentOnce(here, item);
+  assert.equal(here.outbox().length, before);
+});
+
+test('addBook: kun den læste bog er nået hertil, hyldebogen ser stadig ulæst ud — intet nyt', () => {
+  const { here, item, upsert } = finishedElsewhere();
+  here.store.commit(upsert);
+  assert.equal(here.store.getState().shelf[0].finishedAt, null);
+  const book = structuredClone(here.store.getState().books[0]);
+  const result = here.actions.addBook({ ...BOOK, pages: 120, comment: 'Anden udgave' }, { shelfItemId: item.id });
+  assert.equal(result.ok, false);
+  assert.equal(result.already, true);
+  sentOnce(here, item);
+  assert.deepEqual(here.store.getState().books[0], book, 'den anden enheds bog er urørt');
+});
+
+test('addBook: en hyldebog, der blev fjernet fra hylden, giver en helt almindelig ny bog', () => {
+  const { store, actions } = device();
+  const { item } = actions.addShelfItem({ reader: 'alfred', status: 'wish', title: 'Gummi-Tarzan' });
+  assert.equal(actions.removeShelfItem(item.id).ok, true);
+  const result = actions.addBook(BOOK, { shelfItemId: item.id });
+  assert.equal(result.ok, true);
+  assert.notEqual(result.book.id, item.id);
+  assert.equal(pages(store.getState()), 96);
+  assert.ok(store.getState().shelf[0].deletedAt);
+});
+
+test('addBook: en anden læsers færdige hyldebog med samme titel stopper ikke en ny bog', () => {
+  const { here, item, upsert, shelf } = finishedElsewhere();
+  here.store.commit([upsert, shelf]);
+  const result = here.actions.addBook({ ...BOOK, reader: 'marie' }, { shelfItemId: item.id });
+  assert.equal(result.ok, true);
+  assert.notEqual(result.book.id, item.id);
+  assert.equal(result.book.reader, 'marie');
+  assert.equal(pages(here.store.getState()), 192);
+});
+
 /* ---------- præmie, figur, enhedens egne valg ---------- */
 
 test('setPrize overtager en præmie fra den gamle version 1', () => {
@@ -430,6 +565,30 @@ test('importen springer ugyldige poster over og tæller dem', () => {
   for (const junk of [null, undefined, 42, 'tekst', [], { books: 'nej' }]) {
     assert.equal(actions.importData(junk).imported, 0);
   }
+});
+
+test('importen tæller poster med stempler, ingen rigtig klient skriver, som ulæselige — resten læses ind', () => {
+  const { store, actions, outbox } = device();
+  const good = { id: '22222222-2222-4222-8222-222222222222', ...BOOK, createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', deletedAt: null };
+  const odd = ['Wed, 01 Jan 2020 00:00:00 GMT', '9999-12-31T23:59:59.999Z', '2026-12-01T10:00:00Z'];
+  const item = { id: '44444444-4444-4444-8444-444444444444', reader: 'hugo', status: 'reading', title: 'Momo', author: '', pages: 200, progress: 10, note: '', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', startedAt: null, finishedAt: null, deletedAt: null };
+  const candidate = {
+    books: [good, ...odd.map((stamp, index) => ({ ...good, id: `3333333${index}-3333-4333-8333-333333333333`, updatedAt: stamp })), { ...good, id: '55555555-5555-4555-8555-555555555555', deletedAt: '9999-01-01T00:00:00.000Z' }],
+    shelf: [item, { ...item, id: '66666666-6666-4666-8666-666666666666', finishedAt: '9999-12-31T23:59:59.999Z' }],
+    profiles: { hugo: { avatar: '👽', updatedAt: '9999-12-31T23:59:59.999Z' }, marie: { avatar: '🦊', updatedAt: '2026-12-01T10:00:00.000Z' } },
+    prize: 'Spam',
+    prizeUpdatedAt: 'Wed, 01 Jan 2020 00:00:00 GMT'
+  };
+  const plan = actions.previewImport(candidate);
+  assert.deepEqual([plan.books.total, plan.books.valid, plan.books.fresh.length], [5, 1, 1]);
+  assert.deepEqual([plan.shelf.total, plan.shelf.valid, plan.shelf.fresh.length], [2, 1, 1]);
+  assert.deepEqual(plan.profiles.map(profile => profile.reader), ['marie']);
+  assert.equal(plan.prize, null);
+  const result = actions.importData(candidate);
+  assert.equal(result.ok, true);
+  assert.equal(result.imported, 3);
+  assert.equal(pages(store.getState()), 96);
+  for (const operation of outbox()) assert.deepEqual(validateNewOperation(operation), { ok: true });
 });
 
 test('en fil med flere versioner af samme bog importerer kun den nyeste', () => {

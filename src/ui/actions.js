@@ -1,6 +1,6 @@
-import { READERS } from '../config.js';
+import { READERS, STAMP_LIMIT } from '../config.js';
 import { LEGACY_PRIZE_TIME } from '../legacy.js';
-import { createBook, createShelfItem, finishShelfItem, now, operationFits, stableUuid, uuid, validBook, validProfile, validShelfItem, validateOperation } from '../state.js';
+import { applyOperation, createBook, createShelfItem, finishShelfItem, now, operationFits, realStamp, stableUuid, uuid, validProfile, validateNewOperation } from '../state.js';
 
 // Alle ændringer af familiens data går gennem denne fil — ingen visning bygger selv
 // operationer. Hver handling samler de operationer, ændringen består af, tjekker dem
@@ -9,17 +9,34 @@ import { createBook, createShelfItem, finishShelfItem, now, operationFits, stabl
 
 const fail = error => ({ ok: false, error });
 const text = value => String(value ?? '');
+const STUCK = 'Ændringen kunne ikke gemmes, fordi en anden enhed har gemt den med en forkert dato. Resten af familiens data er urørt.';
+
+// Står præcis den version, operationen bærer, nu i tilstanden?
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function holds(state, operation) {
+  if (operation.type === 'upsert') return same(state.books.find(book => book.id === operation.book.id), operation.book);
+  if (operation.type === 'shelf') return same(state.shelf.find(item => item.id === operation.item.id), operation.item);
+  if (operation.type === 'profile') return state.profiles[operation.reader]?.updatedAt === operation.updatedAt && state.profiles[operation.reader]?.avatar === operation.avatar;
+  if (operation.type === 'settings') return state.prizeUpdatedAt === operation.updatedAt && state.prize === operation.prize;
+  return true;
+}
 
 // En ændring skal altid vinde over den version, den bygger på — også hvis denne
 // enheds ur går bagud i forhold til den enhed, der gemte sidst. Så stemples den lige
 // efter den gamle version, med et tilfældigt lille tillæg: retter to enheder den samme
 // post samtidig, må de ikke ende på præcis samme tidspunkt (så ville hver beholde sin egen).
+// Stemplet holdes under STAMP_LIMIT, så serveren tager imod det. Bærer den gamle version et
+// stempel, ingen rigtig klient skriver, kan intet vinde over den — det fanger send().
 export function stampAfter(...previous) {
   const current = now();
   const latest = previous.filter(Boolean).sort().at(-1);
   if (!latest || current > latest) return current;
-  return new Date(Date.parse(latest) + 1 + Math.floor(Math.random() * 1000)).toISOString();
+  const base = Date.parse(latest);
+  if (Number.isNaN(base)) return current;
+  return new Date(Math.min(base + 1 + Math.floor(Math.random() * 1000), Date.parse(STAMP_LIMIT) - 1)).toISOString();
 }
+
+const BOOK_FIELDS = ['title', 'author', 'pages', 'reader', 'emoji', 'comment', 'date'];
 
 const bookFields = fields => ({
   title: text(fields.title),
@@ -41,8 +58,8 @@ const itemImport = item => ({ operationId: versionId(`shelf:${item.id}:${item.up
 
 // Hvilke poster i en importeret fil er nye eller nyere end dem, enheden har?
 // Kun dem bliver til operationer; resten ville alligevel tabe ved sammenfletningen.
-// En post, hvis operation er for stor til serveren, tælles som ugyldig: den ville aldrig
-// nå frem og ville kun ende på listen over afviste ændringer.
+// En post, hvis operation er for stor til serveren eller bærer et stempel, ingen rigtig klient
+// skriver, tælles som ugyldig: den ville aldrig nå frem og ville kun ende på listen over afviste ændringer.
 export function importPlan(state, candidate) {
   const source = candidate && typeof candidate === 'object' ? candidate : {};
   const list = value => (Array.isArray(value) ? value : []);
@@ -57,15 +74,24 @@ export function importPlan(state, candidate) {
   };
   const books = list(source.books);
   const shelf = list(source.shelf);
-  const validBooks = books.filter(book => validBook(book) && operationFits(bookImport(book)));
-  const validShelf = shelf.filter(item => validShelfItem(item) && operationFits(itemImport(item)));
+  // Skrald (null, tekst, et Symbol som id) er bare en ugyldig post.
+  const sendable = build => record => {
+    try {
+      const operation = build(record);
+      return validateNewOperation(operation).ok && operationFits(operation);
+    } catch {
+      return false;
+    }
+  };
+  const validBooks = books.filter(sendable(bookImport));
+  const validShelf = shelf.filter(sendable(itemImport));
   const profiles = [];
   for (const { id } of READERS) {
     const profile = source.profiles && Object.hasOwn(source.profiles, id) ? source.profiles[id] : null;
     const old = state.profiles[id];
-    if (validProfile(profile) && (!old || profile.updatedAt > old.updatedAt)) profiles.push({ reader: id, avatar: profile.avatar, updatedAt: profile.updatedAt });
+    if (validProfile(profile) && realStamp(profile.updatedAt) && (!old || profile.updatedAt > old.updatedAt)) profiles.push({ reader: id, avatar: profile.avatar, updatedAt: profile.updatedAt });
   }
-  const prizeTime = typeof source.prizeUpdatedAt === 'string' && !Number.isNaN(Date.parse(source.prizeUpdatedAt)) ? source.prizeUpdatedAt : '';
+  const prizeTime = realStamp(source.prizeUpdatedAt) ? source.prizeUpdatedAt : '';
   const prize = typeof source.prize === 'string' && prizeTime && prizeTime !== LEGACY_PRIZE_TIME && prizeTime > state.prizeUpdatedAt
     ? { prize: source.prize.slice(0, 200), updatedAt: prizeTime }
     : null;
@@ -90,20 +116,30 @@ export function createActions(store) {
   const state = () => store.getState();
   const operation = (type, payload, stamp) => ({ operationId: uuid(), type, createdAt: stamp, ...payload });
 
-  function send(operations) {
+  // verify: en ny version af en post skal stå i tilstanden bagefter. Bærer den gamle version et
+  // stempel, ingen rigtig klient skriver (fx år 9999), taber ændringen sammenfletningen — så må
+  // appen ikke sige, at den er gemt. Det prøves først uden at gemme, så en ændring af flere poster
+  // (fx "Færdig!") aldrig gemmes halvt. Importen slår det fra: dér er det rigtigt, at en ældre
+  // post i filen taber til en nyere på enheden.
+  function send(operations, { verify = true } = {}) {
     for (const entry of operations) {
-      const check = validateOperation(entry);
+      const check = validateNewOperation(entry);
       if (!check.ok) return fail(check.error);
       // Serveren tager ikke imod mere end MAX_OPERATION_BYTES; en større ændring ville sidde fast.
       if (!operationFits(entry)) return fail('Ændringen er for stor til at blive gemt.');
+    }
+    if (verify) {
+      const preview = operations.reduce(applyOperation, state());
+      if (!operations.every(entry => holds(preview, entry))) return fail(STUCK);
     }
     try {
       store.commit(operations);
     } catch {
       return fail('Enheden kunne ikke gemme ændringen — måske er dens lager fuldt.');
     }
+    const landed = !verify || operations.every(entry => holds(state(), entry));
     store.sync();
-    return { ok: true };
+    return landed ? { ok: true } : fail(STUCK);
   }
 
   const findBook = id => state().books.find(book => book.id === id);
@@ -125,6 +161,13 @@ export function createActions(store) {
   // shelfItemId: bogen stod på læserens hylde — så afsluttes hyldebogen i samme hug.
   function addBook(fields, { shelfItemId = '' } = {}) {
     const linked = shelfItemId ? findItem(shelfItemId) : null;
+    // Er hyldebogen allerede blevet til en læst bog (fx sendt afsted fra en anden enhed, mens
+    // barnet skrev titlen her), tæller dens sider allerede. En ny bog ville tælle dem to gange —
+    // også selv om beskeden om, at hyldebogen er færdig, endnu ikke er nået hertil.
+    const done = shelfItemId ? findBook(shelfItemId) : null;
+    if (done && !done.deletedAt && (linked ?? done).reader === fields.reader) {
+      return { ok: false, already: true, error: `“${done.title}” er allerede sendt afsted — siderne tæller med.` };
+    }
     if (linked && !linked.deletedAt && !linked.finishedAt && linked.reader === fields.reader) return finishFromShelf(linked.id, fields);
     const stamp = now();
     let book;
@@ -136,11 +179,23 @@ export function createActions(store) {
     return saveBook(book, stamp);
   }
 
+  // fields: kun de felter, der er rettet (blandt BOOK_FIELDS). Alt andet bliver, som den NUVÆRENDE
+  // version har det — en formular, der blev åbnet før en synkronisering, må aldrig skrive gamle
+  // værdier oven i en rettelse fra en anden enhed. Er intet faktisk ændret, gemmes intet.
   function editBook(id, fields) {
     const old = findBook(id);
     if (!old) return fail('Bogen findes ikke længere.');
+    const given = BOOK_FIELDS.filter(key => fields && Object.hasOwn(fields, key));
+    let edited;
+    try {
+      edited = createBook(bookFields({ ...old, ...Object.fromEntries(given.map(key => [key, fields[key]])) }), old.createdAt, old.id);
+    } catch {
+      return fail('Bogen er ugyldig');
+    }
+    const changed = given.filter(key => edited[key] !== old[key]);
+    if (!changed.length) return { ok: true, book: old };
     const stamp = stampAfter(old.updatedAt);
-    const book = { ...old, ...createBook(bookFields(fields), old.createdAt, old.id), createdAt: old.createdAt, updatedAt: stamp, deletedAt: old.deletedAt ?? null };
+    const book = { ...old, ...Object.fromEntries(changed.map(key => [key, edited[key]])), updatedAt: stamp, deletedAt: old.deletedAt ?? null };
     return saveBook(book, stamp);
   }
 
@@ -265,7 +320,7 @@ export function createActions(store) {
     const plan = importPlan(state(), candidate);
     const operations = importOperations(plan);
     if (!operations.length) return { ok: true, plan, imported: 0 };
-    const result = send(operations);
+    const result = send(operations, { verify: false });
     return result.ok ? { ok: true, plan, imported: operations.length } : result;
   }
 

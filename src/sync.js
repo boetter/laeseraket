@@ -56,6 +56,21 @@ export function queue(operation, storage = defaultStorage()) {
   storage.setItem(OUTBOX_KEY, JSON.stringify([...outbox, operation]));
 }
 
+// Mange operationer på én gang (en import): samme udbakke som queue() én ad gangen — samme
+// rækkefølge, ingen dubletter — men læst og skrevet én gang i stedet for én gang pr. operation.
+export function queueMany(operations, storage = defaultStorage()) {
+  const outbox = loadOutbox(storage);
+  const known = new Set(outbox.map(operationKey));
+  const added = [];
+  for (const operation of operations) {
+    const key = operationKey(operation);
+    if (known.has(key)) continue;
+    known.add(key);
+    added.push(operation);
+  }
+  if (added.length) storage.setItem(OUTBOX_KEY, JSON.stringify([...outbox, ...added]));
+}
+
 export function removeFromOutbox(operation, storage = defaultStorage()) {
   const key = operationKey(operation);
   const outbox = loadOutbox(storage);

@@ -1,8 +1,11 @@
 import { READERS, STORAGE_KEY } from './config.js';
-import { applyOperation, mergeStates, sanitizeState } from './state.js';
-import { countRejected, loadLocal, loadOutbox, queue, runSyncPass, saveLocal } from './sync.js';
+import { applyOperation, applyOperations, mergeStates, sanitizeState } from './state.js';
+import { countRejected, loadLocal, loadOutbox, queue, queueMany, runSyncPass, saveLocal } from './sync.js';
 
 const LOCAL_FIELDS = ['muted', 'celebrated'];
+// Flere operationer end dette i én commit er en import: de lægges på i ét gennemløb, og udbakken
+// skrives én gang. Hverdagens ændringer (en til to operationer) går præcis den vej, de altid har.
+const BULK = 8;
 
 // Hver posts version som id → updatedAt. Enhedens egne felter (lyd, viste milepæle) er ikke med.
 function versions(state) {
@@ -51,6 +54,8 @@ export function createStore({
   const waiters = [];
   // Versioner, serveren har kvitteret for i denne session (se HEAL_GRACE_MS i sync.js).
   const recent = new Map();
+  // Kunne enheden ikke gemme det, synkroniseringen sidst hentede (fuldt lager)? Det vises alligevel.
+  let storageFull = false;
 
   // unrecorded: afvisninger fra seneste runde, som lageret ikke kunne gemme. De tæller med.
   const status = () => ({
@@ -58,7 +63,8 @@ export function createStore({
     pending: loadOutbox(storage).length,
     rejected: countRejected(storage) + (lastStatus.unrecorded || 0),
     healed: lastStatus.healed,
-    lastSync: lastStatus.lastSync
+    lastSync: lastStatus.lastSync,
+    storageFull
   });
 
   // En visning, der fejler, må aldrig stoppe synkroniseringen eller en gemning.
@@ -88,14 +94,17 @@ export function createStore({
   function commit(operationOrArray) {
     const operations = [].concat(operationOrArray).filter(Boolean);
     if (!operations.length) return state;
+    const bulk = operations.length > BULK;
     let next = state;
-    for (const operation of operations) next = applyOperation(next, operation);
+    if (bulk) next = applyOperations(state, operations);
+    else for (const operation of operations) next = applyOperation(next, operation);
     // Tilstanden gemmes før udbakken. Kan tilstanden ikke gemmes, ændres intet, og fejlen
     // går videre til kalderen. Kan udbakken ikke gemmes bagefter, er ændringen alligevel gemt:
     // posten ligger i den lokale tilstand, og helingen sender den op ved næste vellykkede runde.
     saveLocal(next, storage);
     try {
-      for (const operation of operations) queue(operation, storage);
+      if (bulk) queueMany(operations, storage);
+      else for (const operation of operations) queue(operation, storage);
     } catch (error) {
       console.error('Udbakken kunne ikke gemmes — ændringen sendes op ved næste synkronisering:', error);
     }
@@ -121,9 +130,18 @@ export function createStore({
         storage,
         fetch,
         getState,
+        // Det hentede vises, også når enheden ikke kan gemme det (fuldt lager): serveren har det,
+        // og næste start henter det igen. Ellers så familien hverken nye bøger eller sandheden om
+        // synkroniseringen. Enhedens egne ændringer afvises stadig i commit, hvis de ikke kan gemmes.
         setState: next => {
           state = next;
-          saveLocal(state, storage);
+          try {
+            saveLocal(state, storage);
+            storageFull = false;
+          } catch (error) {
+            storageFull = true;
+            console.error('Det hentede kunne ikke gemmes på enheden — det vises alligevel:', error);
+          }
           notifyChange();
         },
         onStatus: setStatus,

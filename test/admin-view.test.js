@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { importPlan } from '../src/ui/actions.js';
 import { createBook, createShelfItem, sanitizeState, stableUuid } from '../src/state.js';
-import { backupFileName, buildCsv, bookMeta, importCount, importSummary, looksLikeBackup, metaLine, rejectedTitle, shelfMeta, syncText, trashedBooks, trashedShelf, whenText } from '../src/ui/admin-text.js';
+import { backupFileName, buildCsv, bookMeta, importCount, importSummary, looksLikeBackup, metaLine, rejectedTitle, shelfMeta, syncText, trashedBooks, trashedShelf, unwrapBackup, whenText } from '../src/ui/admin-text.js';
+import { BACKUP_KEY, OUTBOX_KEY, STORAGE_KEY } from '../src/config.js';
+import { loadLocal } from '../src/sync.js';
 import { familyState } from '../fixtures/family.js';
 
 const family = () => sanitizeState(structuredClone(familyState));
@@ -49,6 +51,55 @@ test('looksLikeBackup kender en kopi fra Læseraketten', () => {
   assert.equal(looksLikeBackup({ shelf: [] }), true);
   assert.equal(looksLikeBackup(family()), true);
   for (const value of [null, 3, 'tekst', [], {}, { books: 'nej' }]) assert.equal(looksLikeBackup(value), false, JSON.stringify(value));
+});
+
+// Sådan som enheden selv gemte kopien lige før opdateringen (writeBackupOnce i src/sync.js).
+function storedBackup(state, outbox) {
+  const values = new Map([[STORAGE_KEY, JSON.stringify(state)]]);
+  if (outbox) values.set(OUTBOX_KEY, JSON.stringify(outbox));
+  const storage = { getItem: key => (values.has(key) ? values.get(key) : null), setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key) };
+  loadLocal(storage);
+  // Filen, som "Hent sikkerhedskopien" giver, er præcis den gemte tekst.
+  return JSON.parse(values.get(BACKUP_KEY));
+}
+
+test('unwrapBackup: kopien fra før opdateringen kan læses ind — tilstanden plus det, der ventede i udbakken', () => {
+  const state = family();
+  const waiting = book({ title: 'Ventede i udbakken', pages: 55 }, '2026-12-05T10:00:00.000Z');
+  const edited = { ...state.books[0], pages: state.books[0].pages + 10, updatedAt: '2026-12-06T10:00:00.000Z' };
+  const outbox = [
+    { operationId: stableUuid('bk-1'), type: 'upsert', createdAt: waiting.createdAt, book: waiting },
+    { operationId: stableUuid('bk-2'), type: 'upsert', createdAt: edited.updatedAt, book: edited },
+    { operationId: stableUuid('bk-3'), type: 'settings', createdAt: '2026-12-07T10:00:00.000Z', updatedAt: '2026-12-07T10:00:00.000Z', prize: 'Legoland' }
+  ];
+  const file = storedBackup(familyState, outbox);
+  assert.deepEqual(Object.keys(file), ['savedAt', 'state', 'outbox']);
+  assert.equal(looksLikeBackup(file), false, 'før udpakningen ligner den ikke en kopi');
+  const candidate = unwrapBackup(file);
+  assert.equal(looksLikeBackup(candidate), true);
+  const plan = importPlan(sanitizeState({}), candidate);
+  assert.equal(plan.books.total, state.books.length + 2);
+  assert.equal(plan.books.valid, plan.books.total);
+  assert.equal(plan.books.fresh.length, state.books.length + 1);
+  assert.equal(plan.books.fresh.find(entry => entry.id === edited.id).pages, edited.pages, 'den nyeste version vinder');
+  assert.deepEqual(plan.prize, { prize: 'Legoland', updatedAt: '2026-12-07T10:00:00.000Z' });
+  // På familiens nuværende enhed (som har det hele) er der kun det, der ventede, tilbage.
+  const current = sanitizeState({ ...familyState, books: [...familyState.books.filter(entry => entry.id !== edited.id), edited, waiting], prizeUpdatedAt: '2026-12-08T10:00:00.000Z' });
+  assert.equal(importCount(importPlan(current, candidate)), 0);
+  // En kopi uden udbakke er bare tilstanden.
+  assert.equal(importPlan(sanitizeState({}), unwrapBackup(storedBackup(familyState))).books.fresh.length, state.books.length);
+});
+
+test('unwrapBackup: alt andet kommer uændret tilbage, og skrald i kopien vælter intet', () => {
+  for (const value of [familyState, null, 42, 'tekst', [], { books: [] }, { state: '{}' }, { savedAt: 'x', state: 5 }]) assert.equal(unwrapBackup(value), value);
+  for (const file of [{ savedAt: 'x', state: 'null', outbox: null }, { savedAt: 'x', state: '{ ødelagt', outbox: '[null, 5, {"type":"upsert"}]' }, { savedAt: 'x', state: '[]', outbox: 'ikke json' }]) {
+    const candidate = unwrapBackup(file);
+    assert.equal(looksLikeBackup(candidate), true);
+    assert.equal(importCount(importPlan(sanitizeState({}), candidate)), 0);
+  }
+  const sneaky = unwrapBackup({ savedAt: 'x', state: '{"books":[],"profiles":{"__proto__":{"avatar":"🐲","updatedAt":"2026-12-01T10:00:00.000Z"},"nabo":{}}}', outbox: JSON.stringify([{ type: 'profile', reader: '__proto__', avatar: '🐲', updatedAt: '2026-12-01T10:00:00.000Z' }]) });
+  assert.deepEqual(Object.keys(sneaky.profiles), []);
+  assert.equal(Object.getPrototypeOf(sneaky.profiles), Object.prototype);
 });
 
 test('importSummary: en fil med nye og ulæselige bøger, hylde, figurer og præmie', () => {
