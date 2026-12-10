@@ -1,6 +1,8 @@
-// Fælles for scenarierne om nye udgaver (08, 09 og 16-19): hvilken udgave en side kører, om service
-// workeren har den i sin cache, og hvor mange gange en fane er blevet indlæst. Dev-serveren lægger
-// en "ny udgave" op med /__dev/release (nyt aftryk i /sw.js og på forsiden, samme kildetræ).
+// Fælles for scenarierne om nye udgaver (08, 09, 16-19, 67 og 74-79): hvilken udgave en side kører,
+// om service workeren har den i sin cache, og hvor mange gange en fane er blevet indlæst. Dev-serveren
+// lægger en "ny udgave" op med /__dev/release (nyt aftryk i /sw.js og på forsiden, samme kildetræ).
+// Startes serveren med marked: true, bærer hvert modul sin udgave (se MARK i scripts/dev-server.mjs),
+// og assertOwnModules kan se, om en side kører moduler fra to udgaver.
 const assert = require('node:assert/strict');
 const { waitUntil, readStorage, KEYS } = require('./helpers.cjs');
 
@@ -51,6 +53,28 @@ const workerInfo = page => ask(page, async () => {
   };
 });
 
+// Alt, der skal til for at forstå en opdatering, der gik i stå, ud fra en CI-log alene: sidens
+// udgave og tilstand, service workerne i registreringen, og hver cache med antal filer.
+const diagnose = page => ask(page, async () => {
+  const html = document.documentElement;
+  const registration = await navigator.serviceWorker?.getRegistration();
+  const sizes = {};
+  for (const name of await caches.keys()) sizes[name] = (await (await caches.open(name)).keys()).length;
+  return {
+    build: html.dataset.build || '',
+    started: html.hasAttribute('data-started'),
+    warm: html.hasAttribute('data-warm'),
+    fetching: Boolean(document.querySelector('[data-fetching]')),
+    update: html.dataset.update || '',
+    held: html.dataset.updateHeld || '',
+    controller: navigator.serviceWorker?.controller?.state ?? null,
+    installing: registration?.installing?.state ?? null,
+    waiting: registration?.waiting?.state ?? null,
+    active: registration?.active?.state ?? null,
+    caches: sizes
+  };
+});
+
 // Venter, til siden kører udgaven build, er startet og færdig med at hente sine egne dele, styres
 // af en service worker med netop den udgave i cachen (og ingen anden), og intet skift venter.
 // Svarer med udgaven.
@@ -64,10 +88,36 @@ async function waitForInstalled(page, build = null, message = 'service workeren 
     if (build && info.build !== build) return false;
     return worker.controlled && !worker.waiting && !worker.installing
       && worker.caches.length === 1 && worker.caches[0].endsWith(`-${info.build}`);
-  }, `${message}: ${JSON.stringify(last)}`, 45_000).catch(error => {
-    throw new Error(`${error.message} ${JSON.stringify(last)}`);
+  }, message, 45_000).catch(async error => {
+    const state = await diagnose(page);
+    throw new Error(`${error.message} (ventede på ${build || 'en hvilken som helst udgave'}) ${JSON.stringify(state)}`);
   });
   return last.build;
+}
+
+// Hvert modul, siden har kørt, er fra sidens egen udgave (kræver en server startet med marked: true).
+// Svarer med antallet af moduler.
+async function assertOwnModules(page, label = 'siden') {
+  const { build, marks } = await page.evaluate(name => ({
+    build: document.documentElement.dataset.build || '',
+    marks: { ...(globalThis[name] || {}) }
+  }), '__laeseraketBuilds');
+  assert.match(build, /^[0-9a-f]{10}$/, `${label}: siden har en udgave`);
+  assert.ok(marks['/src/ui/main.js'], `${label}: modulerne bærer ingen udgave — er serveren startet med marked: true?`);
+  const foreign = Object.entries(marks).filter(([, from]) => from !== build);
+  assert.deepEqual(foreign, [], `${label} kører udgave ${build}, men disse moduler er fra en anden: ${JSON.stringify(foreign)}`);
+  return Object.keys(marks).length;
+}
+
+// Venter, til serveren holder netop disse filer tilbage (/__dev/fail med status 'hold').
+async function waitForHeldFiles(server, paths, message = 'filerne blev aldrig bedt om') {
+  let last = [];
+  await waitUntil(async () => {
+    last = (await (await fetch(`${server.url}/__dev/held`)).json()).held;
+    return paths.every(file => last.includes(file));
+  }, message).catch(error => {
+    throw new Error(`${error.message}: serveren holder ${JSON.stringify(last)} tilbage, ventede på ${JSON.stringify(paths)}`);
+  });
 }
 
 // Siden holder igen: en ny udgave venter på et sikkert øjeblik, og der er set efter mindst to gange.
@@ -87,4 +137,7 @@ async function release(helpers, server, broken) {
   return result.build;
 }
 
-module.exports = { checkForUpdate, countLoads, loads, pageInfo, release, storedBooks, waitForHeld, waitForInstalled, waitForWarm, workerInfo };
+module.exports = {
+  assertOwnModules, checkForUpdate, countLoads, diagnose, loads, pageInfo, release, storedBooks,
+  waitForHeld, waitForHeldFiles, waitForInstalled, waitForWarm, workerInfo
+};

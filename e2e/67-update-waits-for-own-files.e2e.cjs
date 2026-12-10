@@ -46,7 +46,7 @@ module.exports = {
   name: 'S67 update-waits-for-own-files',
   async run({ browser, port, helpers, cleanup }) {
     const { expected, familyOperations } = await helpers.importEsm('fixtures/family.js');
-    const server = cleanup(await helpers.startServer(port, { seed: true }));
+    const server = cleanup(await helpers.startServer(port, { seed: true, marked: true }));
 
     /* ---------- 1) mærkerne følger det, siden henter ---------- */
     {
@@ -106,6 +106,7 @@ module.exports = {
         current = await updates.waitForInstalled(page, next, `${what}: siden kom aldrig over på den nye udgave`);
         loads += 1;
         assert.equal(await updates.loads(page), loads, `${what}: én genindlæsning`);
+        await updates.assertOwnModules(page, what);
         await helpers.waitForTotal(page, expected.total);
         assert.deepEqual(await updates.storedBooks(page), books, `${what}: bøgerne er præcis de samme`);
       }

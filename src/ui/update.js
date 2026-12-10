@@ -1,9 +1,11 @@
 // Nye udgaver af appen. Service workeren serverer hele appen fra sin egen cache, én udgave ad
 // gangen; en ny udgave installeres i baggrunden og venter. Den tager først over, når siden siger
 // til — og siden siger først til, når det er sikkert: intet ark står åbent, ingen er ved at skrive,
-// ingen fejring er på skærmen, og ingen er på tur med raketten. Har den nye service worker en anden udgave end siden selv,
-// genindlæses siden (igen kun, når det er sikkert). Alt er gemt i localStorage, før noget vises,
-// så en genindlæsning mister ingenting; reglen handler kun om ikke at trække siden væk under et barn.
+// ingen fejring er på skærmen, ingen er på tur med raketten, og ingen har rørt siden de sidste
+// sekunder. Har den nye service worker en anden udgave end siden selv, genindlæses siden (igen
+// kun, når det er sikkert). En installation, der fejler, prøves igen. Alt er gemt i localStorage,
+// før noget vises, så en genindlæsning mister ingenting; reglen handler kun om ikke at trække
+// siden væk under et barn.
 //
 // Hvem gør hvad:
 //   sw.js         installerer alt eller intet, venter, tager over på { type: 'take-over' }, sletter gamle cacher
@@ -16,6 +18,9 @@ export const STALE_AFTER = 12 * 3_600_000; // uden service worker: hent den nyes
 export const RETRY_EVERY = 3000;           // venter en ny udgave på et sikkert øjeblik, kigges der igen så tit
 export const ASK_WAIT = 1500;              // så længe svarer en ventende service worker højst på "hvilken udgave?"
 export const ACTIVATE_WAIT = 10_000;       // så længe ventes der højst på, at en ny service worker er færdig med at rydde op
+export const QUIET = 4000;                 // så længe skal ingen have rørt siden, før den trækkes væk
+// En installation, der fejlede, prøves igen efter 1 minut, så efter 5 og derefter hver halve time.
+export const RETRY_INSTALL = [60_000, 5 * 60_000, 30 * 60_000];
 export const TAKE_OVER = { type: 'take-over' };
 export const ASK_BUILD = { type: 'build' };
 
@@ -36,6 +41,14 @@ export function isSafe(doc) {
   if (doc.querySelector('[data-riding]')) return false;
   return true;
 }
+
+// Rolige hænder: en side, nogen scroller, swiper, trykker eller taster i, trækkes ikke væk. Først
+// når der har været ro i QUIET — eller siden er skjult, for så ser ingen den.
+const ACTIVITY = ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'wheel', 'scroll', 'keydown'];
+export const isQuiet = ({ hidden, lastActivity, now }) => hidden || now - lastActivity >= QUIET;
+
+// Ventetiden før forsøg nummer failures + 1, når failures forsøg i træk er fejlet.
+export const retryAfter = failures => RETRY_INSTALL[Math.min(failures, RETRY_INSTALL.length) - 1];
 
 // En ny service worker har taget over. Skal siden genindlæses?
 //   build       sidens egen udgave (<html data-build>); tom, når kildetræet serveres råt
@@ -93,6 +106,19 @@ export function watchUpdates(env = browserEnv()) {
   // der hentes ved behov i det øjeblik, ville komme fra den nye.
   const served = new Map();
   const asking = new Set();
+  let lastActivity = -Infinity;
+  // Installationer i træk, der er fejlet, og uret til det næste forsøg. Falder det, mens siden er
+  // skjult, venter forsøget, til den er fremme igen.
+  let failures = 0;
+  let retryTimer = 0;
+  let retryDue = false;
+  // Ét forsøg tæller én gang, også når både den overflødige worker og update() melder det.
+  let counted = false;
+
+  for (const type of ACTIVITY) {
+    doc.addEventListener(type, () => { lastActivity = now(); }, { capture: true, passive: true });
+  }
+  const safe = () => isSafe(doc) && isQuiet({ hidden: doc.hidden, lastActivity, now: now() });
 
   // Tilstanden står på <html data-update>, så man kan se (og browserscenarierne vente på), hvad
   // der sker: 'taking-over', 'held' (venter på et sikkert øjeblik; data-update-held tæller forsøgene)
@@ -149,7 +175,7 @@ export function watchUpdates(env = browserEnv()) {
   function step() {
     if (reloading) return;
     const waiting = registration?.waiting || null;
-    const todo = nextStep({ reloadDue, waiting: Boolean(waiting), safe: isSafe(doc) });
+    const todo = nextStep({ reloadDue, waiting: Boolean(waiting), safe: safe() });
     if (todo === 'reload') return reload();
     if (todo === 'take-over') {
       takeOver(waiting);
@@ -172,7 +198,48 @@ export function watchUpdates(env = browserEnv()) {
 
   function check() {
     lastCheck = now();
-    registration?.update().catch(() => {});
+    retryDue = false;
+    counted = false;
+    registration?.update().catch(failed);
+  }
+
+  // Forsøget endte uden en ny udgave, der venter: prøv igen om lidt.
+  function failed() {
+    if (counted) return;
+    counted = true;
+    failures += 1;
+    win.clearTimeout(retryTimer);
+    retryTimer = win.setTimeout(() => {
+      retryTimer = 0;
+      if (doc.hidden) retryDue = true;
+      else check();
+    }, retryAfter(failures));
+  }
+
+  function installed() {
+    counted = false;
+    failures = 0;
+    retryDue = false;
+    win.clearTimeout(retryTimer);
+    retryTimer = 0;
+  }
+
+  // Følger hver ny service worker: en, der bliver overflødig uden at være nået til 'installed',
+  // blev aldrig installeret.
+  const followed = new Set();
+  function follow(worker) {
+    if (!worker || followed.has(worker)) return;
+    followed.add(worker);
+    let reached = worker.state !== 'installing';
+    worker.addEventListener('statechange', () => {
+      if (worker.state === 'installed') {
+        reached = true;
+        installed();
+      } else if (worker.state === 'redundant' && !reached) {
+        failed();
+      }
+      step();
+    });
   }
 
   // Den nye service worker skifter ind, før den har ryddet op (spec'ens rækkefølge: først
@@ -220,9 +287,8 @@ export function watchUpdates(env = browserEnv()) {
       }
       registration = found;
       mode = 'worker';
-      const track = worker => worker?.addEventListener('statechange', step);
-      found.addEventListener('updatefound', () => track(found.installing));
-      track(found.installing);
+      found.addEventListener('updatefound', () => follow(found.installing));
+      follow(found.installing);
       step();
     }, () => {
       mode = 'fallback';
@@ -238,7 +304,7 @@ export function watchUpdates(env = browserEnv()) {
 
   // Et skjult faneblad er det bedste øjeblik af alle; et ark, der lukkes, er det næstbedste.
   doc.addEventListener('visibilitychange', () => {
-    if (mode === 'worker' && !doc.hidden && now() - lastCheck >= CHECK_PAUSE) check();
+    if (mode === 'worker' && !doc.hidden && (retryDue || now() - lastCheck >= CHECK_PAUSE)) check();
     if (pending()) step();
   });
   doc.addEventListener('close', () => {
@@ -249,7 +315,7 @@ export function watchUpdates(env = browserEnv()) {
     reloadIfStale() {
       // Med en service worker ville en genindlæsning bare give den samme udgave fra cachen.
       if (mode !== 'fallback' || reloading) return reloading;
-      if (!staleReload({ loadedAt, now: now(), onLine: win.navigator.onLine, safe: isSafe(doc) })) return false;
+      if (!staleReload({ loadedAt, now: now(), onLine: win.navigator.onLine, safe: safe() })) return false;
       reload();
       return true;
     }

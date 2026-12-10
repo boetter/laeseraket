@@ -10,7 +10,7 @@ module.exports = {
   name: 'S17 update-while-typing',
   async run({ browser, port, helpers: h, cleanup }) {
     const { expected } = await h.importEsm('fixtures/family.js');
-    const server = cleanup(await h.startServer(port, { seed: true }));
+    const server = cleanup(await h.startServer(port, { seed: true, marked: true }));
     const { context, page, errors, assertNoErrors } = await h.openPage(browser, { allow: h.NETWORK_DOWN, serviceWorkers: 'allow' });
     cleanup(context);
     await updates.countLoads(context);
@@ -36,6 +36,7 @@ module.exports = {
     await page.fill(TITLE, '');
     await updates.waitForInstalled(page, second, 'siden kom aldrig over på den nye udgave');
     assert.equal(await updates.loads(page), 2);
+    await updates.assertOwnModules(page);
     await h.waitForTotal(page, expected.total);
     assert.deepEqual(await updates.storedBooks(page), books);
 
@@ -52,6 +53,7 @@ module.exports = {
     const third = await updates.release(h, server);
     await updates.checkForUpdate(other);
     await updates.waitForInstalled(other, third, 'den anden fane kom aldrig over på den nye udgave');
+    await updates.assertOwnModules(other, 'den anden fane');
     await updates.waitForHeld(h, page);
     assert.equal(await updates.loads(page), 2, 'fanen med bogen blev ikke genindlæst');
     assert.equal((await updates.pageInfo(page)).build, second);
@@ -61,6 +63,7 @@ module.exports = {
     await page.click('.add__submit');
     await updates.waitForInstalled(page, third, 'fanen kom aldrig over på den nye udgave, efter at bogen var sendt');
     assert.equal(await updates.loads(page), 3);
+    await updates.assertOwnModules(page, 'fanen med bogen');
     await h.waitForTotal(page, expected.total + 40);
     await h.waitForSynced(page);
     const after = await updates.storedBooks(page);

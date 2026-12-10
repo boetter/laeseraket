@@ -10,7 +10,7 @@ module.exports = {
   name: 'S18 interrupted-install',
   async run({ browser, port, helpers, cleanup }) {
     const { expected } = await helpers.importEsm('fixtures/family.js');
-    const server = cleanup(await helpers.startServer(port, { seed: true }));
+    const server = cleanup(await helpers.startServer(port, { seed: true, marked: true }));
     const { context, page, assertNoErrors } = await helpers.openPage(browser, { allow: helpers.NETWORK_DOWN, serviceWorkers: 'allow' });
     cleanup(context);
     await updates.countLoads(context);
@@ -52,6 +52,7 @@ module.exports = {
     await helpers.waitForTotal(page, expected.total);
     await helpers.waitForText(page, '#sync', 'Offline');
     await updates.waitForInstalled(page, first);
+    await updates.assertOwnModules(page, 'den gamle udgave uden net');
     for (const view of ['shelf', 'stats', 'admin', 'home']) {
       await page.click(`.tab[data-view="${view}"]`);
       await helpers.waitFor(page, id => {
@@ -65,6 +66,7 @@ module.exports = {
     const back = cleanup(await helpers.startServer(port, { blobs: server.blobs, build: server.build() }));
     await updates.checkForUpdate(page);
     await updates.waitForInstalled(page, second, 'siden kom aldrig over på den nye udgave');
+    await updates.assertOwnModules(page, 'den nye udgave');
     await helpers.waitForTotal(page, expected.total);
     await helpers.waitForSynced(page);
     assert.deepEqual(await updates.storedBooks(page), books, 'bøgerne er præcis de samme');

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ACTIVATE_WAIT, ASK_BUILD, ASK_WAIT, CHECK_PAUSE, RETRY_EVERY, STALE_AFTER, TAKE_OVER,
-  afterTakeOver, isSafe, nextStep, staleReload, watchUpdates
+  ACTIVATE_WAIT, ASK_BUILD, ASK_WAIT, CHECK_PAUSE, QUIET, RETRY_EVERY, RETRY_INSTALL, STALE_AFTER, TAKE_OVER,
+  afterTakeOver, isQuiet, isSafe, nextStep, staleReload, watchUpdates
 } from '../src/ui/update.js';
 
 // Siden må først skifte til en ny udgave, når intet barn er midt i noget. Testene kører
@@ -460,4 +460,196 @@ test('en side uden aftryk (kildetræet serveret råt) genindlæses aldrig af et 
   next.setState('activated');
   await clock.advance(RETRY_EVERY * 2);
   assert.equal(reloads.length, 0);
+});
+
+/* ---------- en installation, der fejler, prøves igen ---------- */
+
+// Den nye udgave kunne ikke installeres (fx et net, der knækkede undervejs): workeren blev overflødig.
+function failInstall(sw) {
+  const worker = fakeWorker({ state: 'installing' });
+  sw.registration.installing = worker;
+  sw.registration.fire('updatefound');
+  sw.registration.installing = null;
+  worker.setState('redundant');
+  return worker;
+}
+
+function failingContainer() {
+  const sw = fakeContainer({ controller: fakeWorker({ state: 'activated' }) });
+  const regListeners = {};
+  sw.registration.addEventListener = (type, listener) => (regListeners[type] ||= []).push(listener);
+  sw.registration.fire = type => (regListeners[type] || []).forEach(listener => listener());
+  return sw;
+}
+
+test('en installation, der fejler, prøves igen efter 1 minut, så 5 minutter og derefter hver halve time', async () => {
+  const sw = failingContainer();
+  const { env, clock } = setup({ build: OWN, sw });
+  watchUpdates(env);
+  await settle();
+  failInstall(sw);
+  await clock.advance(RETRY_INSTALL[0] - 1);
+  assert.equal(sw.registration.updates, 0);
+  await clock.advance(1);
+  assert.equal(sw.registration.updates, 1, 'efter 1 minut');
+  failInstall(sw);
+  await clock.advance(RETRY_INSTALL[1] - 1);
+  assert.equal(sw.registration.updates, 1);
+  await clock.advance(1);
+  assert.equal(sw.registration.updates, 2, 'efter 5 minutter');
+  for (const round of [3, 4]) {
+    failInstall(sw);
+    await clock.advance(RETRY_INSTALL[2] - 1);
+    assert.equal(sw.registration.updates, round - 1);
+    await clock.advance(1);
+    assert.equal(sw.registration.updates, round, 'derefter hver halve time');
+  }
+});
+
+test('et forsøg, der ikke engang når serveren (update() fejler), prøves også igen', async () => {
+  const sw = failingContainer();
+  let fails = true;
+  sw.registration.update = () => {
+    sw.registration.updates += 1;
+    return fails ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(sw.registration);
+  };
+  const { env, clock, win } = setup({ build: OWN, sw });
+  watchUpdates(env);
+  await settle();
+  win.fire('online');
+  await settle();
+  assert.equal(sw.registration.updates, 1);
+  await clock.advance(RETRY_INSTALL[0]);
+  assert.equal(sw.registration.updates, 2);
+  await clock.advance(RETRY_INSTALL[1]);
+  assert.equal(sw.registration.updates, 3);
+  // Nu svarer serveren (og der er intet nyt): så stopper forsøgene.
+  fails = false;
+  await clock.advance(RETRY_INSTALL[2]);
+  assert.equal(sw.registration.updates, 4);
+  await clock.advance(RETRY_INSTALL[2] * 3);
+  assert.equal(sw.registration.updates, 4, 'intet fejlede, så ingen flere forsøg');
+});
+
+test('en installation, der lykkes, nulstiller ventetiden', async () => {
+  const sw = failingContainer();
+  const { env, clock } = setup({ build: OWN, sw });
+  watchUpdates(env);
+  await settle();
+  failInstall(sw);
+  await clock.advance(RETRY_INSTALL[0]);
+  failInstall(sw);
+  await clock.advance(RETRY_INSTALL[1]);
+  assert.equal(sw.registration.updates, 2);
+  // Tredje forsøg lykkes: den nye udgave er installeret (og venter, fordi nogen skriver).
+  const doc = env.doc;
+  doc.fields = [field('Pippi')];
+  const next = fakeWorker({ state: 'installing', answer: NEW });
+  sw.registration.installing = next;
+  sw.registration.fire('updatefound');
+  sw.registration.installing = null;
+  sw.registration.waiting = next;
+  next.setState('installed');
+  await clock.advance(RETRY_INSTALL[2] * 2);
+  assert.equal(sw.registration.updates, 2, 'intet at prøve igen');
+  // Den udgave bliver overflødig, fordi en endnu nyere installeres og fejler: igen fra 1 minut.
+  sw.registration.waiting = null;
+  next.setState('redundant');
+  failInstall(sw);
+  await clock.advance(RETRY_INSTALL[0]);
+  assert.equal(sw.registration.updates, 3);
+});
+
+test('et nyt forsøg venter, til siden er fremme', async () => {
+  const sw = failingContainer();
+  const { env, clock, doc } = setup({ build: OWN, sw });
+  watchUpdates(env);
+  await settle();
+  failInstall(sw);
+  doc.hidden = true;
+  await clock.advance(RETRY_INSTALL[0] * 3);
+  assert.equal(sw.registration.updates, 0, 'ikke mens siden er gemt væk');
+  doc.hidden = false;
+  doc.fire('visibilitychange');
+  await settle();
+  assert.equal(sw.registration.updates, 1, 'så snart den er fremme igen');
+});
+
+/* ---------- rolige hænder ---------- */
+
+test('en ny udgave tager ikke over, mens et barn scroller: først når der har været ro i 4 sekunder', async () => {
+  const sw = fakeContainer({ controller: fakeWorker({ state: 'activated' }) });
+  const { env, clock, doc, reloads } = setup({ build: OWN, sw });
+  watchUpdates(env);
+  await settle();
+  doc.fire('scroll');
+  const next = fakeWorker({ answer: NEW });
+  sw.install(next);
+  await settle();
+  assert.deepEqual(next.received, [], 'lige efter en scroll');
+  assert.equal(doc.documentElement.dataset.update, 'held');
+  // Barnet bliver ved med at scrolle, swipe og taste i et halvt minut.
+  for (let second = 0; second < 30; second += 1) {
+    doc.fire(['wheel', 'touchmove', 'pointerdown', 'keydown', 'scroll', 'touchstart', 'pointermove'][second % 7]);
+    await clock.advance(1000);
+  }
+  assert.deepEqual(next.received, []);
+  await clock.advance(QUIET - 1000 - 1);
+  assert.deepEqual(next.received, [], 'endnu ikke helt 4 sekunders ro');
+  await clock.advance(RETRY_EVERY);
+  assert.deepEqual(next.received, [ASK_BUILD, TAKE_OVER], 'ro: nu tager den over');
+  sw.switchTo(next);
+  await settle();
+  assert.equal(reloads.length, 1);
+});
+
+test('en side, en anden fane har flyttet til en ny udgave, genindlæses heller ikke under hænderne', async () => {
+  const sw = fakeContainer({ controller: fakeWorker({ state: 'activated' }) });
+  const { env, clock, doc, reloads } = setup({ build: OWN, sw, cacheNames: [cacheOf(NEW)] });
+  watchUpdates(env);
+  await settle();
+  const next = fakeWorker({ state: 'activated' });
+  doc.fire('touchmove');
+  sw.switchTo(next);
+  await settle();
+  assert.equal(reloads.length, 0);
+  assert.equal(doc.documentElement.dataset.update, 'held');
+  await clock.advance(QUIET + RETRY_EVERY);
+  assert.equal(reloads.length, 1);
+});
+
+test('en skjult side behøver ingen ro', async () => {
+  const sw = fakeContainer({ controller: fakeWorker({ state: 'activated' }) });
+  const { env, doc } = setup({ build: OWN, sw });
+  watchUpdates(env);
+  await settle();
+  doc.fire('wheel');
+  doc.hidden = true;
+  const next = fakeWorker({ answer: NEW });
+  sw.install(next);
+  await settle();
+  assert.deepEqual(next.received, [ASK_BUILD, TAKE_OVER]);
+});
+
+test('isQuiet: ro i 4 sekunder, eller en skjult side', () => {
+  assert.equal(isQuiet({ hidden: false, lastActivity: -Infinity, now: 0 }), true, 'ingen har rørt siden');
+  assert.equal(isQuiet({ hidden: false, lastActivity: 1000, now: 1000 + QUIET - 1 }), false);
+  assert.equal(isQuiet({ hidden: false, lastActivity: 1000, now: 1000 + QUIET }), true);
+  assert.equal(isQuiet({ hidden: true, lastActivity: 1000, now: 1000 }), true);
+});
+
+test('ét mislykket forsøg tæller én gang, også når både workeren og update() melder det', async () => {
+  const sw = failingContainer();
+  sw.registration.update = () => {
+    sw.registration.updates += 1;
+    failInstall(sw);
+    return Promise.reject(new Error('installationen fejlede'));
+  };
+  const { env, clock, win } = setup({ build: OWN, sw });
+  watchUpdates(env);
+  await settle();
+  win.fire('online');
+  await settle();
+  await clock.advance(RETRY_INSTALL[0]);
+  assert.equal(sw.registration.updates, 2, 'efter 1 minut, ikke 5');
 });

@@ -17,7 +17,7 @@ module.exports = {
   name: 'S19 hanging-network-and-broken-release',
   async run({ browser, port, helpers, cleanup }) {
     const { expected } = await helpers.importEsm('fixtures/family.js');
-    const server = cleanup(await helpers.startServer(port, { seed: true }));
+    const server = cleanup(await helpers.startServer(port, { seed: true, marked: true }));
     const { context, page, errors } = await helpers.openPage(browser, { allow: [...helpers.NETWORK_DOWN, ON_PURPOSE, CANCELLED], serviceWorkers: 'allow' });
     cleanup(context);
     await updates.countLoads(context);
@@ -48,6 +48,7 @@ module.exports = {
     const info = await updates.pageInfo(page);
     assert.equal(info.build, broken);
     assert.equal(info.started, false);
+    await updates.assertOwnModules(page, 'den ødelagte udgave');
     assert.deepEqual(await updates.storedBooks(page), books, 'den ødelagte udgave rørte ikke bøgerne');
 
     // Den rettede udgave lægges op; "Prøv igen" henter den og lander på den.
@@ -56,6 +57,7 @@ module.exports = {
     await page.getByRole('button', { name: 'Prøv igen' }).click();
     await updates.waitForInstalled(page, fixed, '"Prøv igen" landede aldrig på den rettede udgave');
     assert.equal(await updates.loads(page), loadsBefore + 1, 'én genindlæsning');
+    await updates.assertOwnModules(page, 'den rettede udgave');
     await helpers.waitForTotal(page, expected.total);
     await helpers.waitForSynced(page);
     assert.deepEqual(await updates.storedBooks(page), books, 'bøgerne er præcis de samme');

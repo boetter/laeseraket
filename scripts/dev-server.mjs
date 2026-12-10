@@ -13,10 +13,17 @@
 // forespørgsel giver en ny udgave. En server, som scenarierne starter, holder fast i den udgave
 // (aftryk og appens filer), den læste ved start — andre kan gemme filer i træet imens — og skifter
 // kun aftryk med /__dev/release.
+//
+// Som værten: statiske filer får samme typer og samme caching som på Netlify (public, max-age=0,
+// must-revalidate, en stærk ETag af indholdet og 304 på If-None-Match); caching: 'no-store' slår
+// det fra.
+// marked: true giver hver udgave et indhold, der bærer udgaven (se MARK), så et scenarie kan se,
+// om en side kører moduler fra to udgaver. Uden marked serveres filerne byte for byte, som de er.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
 import { register } from 'node:module';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -31,14 +38,16 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 // Så længe går der, fra en forespørgsel er modtaget, til et simuleret netudfald lukker forbindelsen.
 const DROP_AFTER_MS = 50;
 
+// Typerne, som værten sender dem i dag (også manifestet, der kommer som application/octet-stream):
+// service workeren afviser en installation, hvor en fil ikke ligner det, den er.
 const CONTENT_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=UTF-8',
+  '.js': 'application/javascript; charset=UTF-8',
+  '.mjs': 'application/javascript; charset=UTF-8',
+  '.css': 'text/css; charset=UTF-8',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
-  '.webmanifest': 'application/manifest+json',
+  '.webmanifest': 'application/octet-stream',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.txt': 'text/plain; charset=utf-8'
@@ -154,17 +163,30 @@ async function writeOperations(blobs, operations) {
 // En udgave, som /__dev/release kan gøre i stykker med vilje: modulet kaster, så snart det køres.
 const BREAK = "throw new Error('Udgaven er gjort i stykker med vilje (dev-serverens /__dev/release)');\n";
 
-// Udgaven, som den ligger på disken lige nu, plus dev-serverens udgivelsestæller (release) og de
-// filer, den udgivelse har gjort i stykker (broken). Tælleren 0 uden brud giver præcis byggets aftryk.
-function snapshotBuild(rootDir, release, broken) {
-  const extra = release || broken.length ? `${release}:${[...broken].sort().join(',')}` : '';
+// Med marked får hvert af skallens JavaScript-filer én linje først, der skriver filens udgave i
+// globalThis.__laeseraketBuilds — så kan et scenarie se, hvilken udgave hvert indlæst modul kom fra.
+export const MARKS = '__laeseraketBuilds';
+const MARK = (url, build) => `globalThis.${MARKS} = globalThis.${MARKS} || {}; globalThis.${MARKS}[${JSON.stringify(url)}] = ${JSON.stringify(build)};\n`;
+
+// Stærk ETag af det, der faktisk sendes (efter stempling og mærker).
+const etagOf = body => `"${createHash('sha256').update(body).digest('hex').slice(0, 32)}"`;
+const HOST_CACHING = 'public, max-age=0, must-revalidate';
+const matchesEtag = (header, etag) => Boolean(header) && (header.trim() === '*' || header.split(',').some(entry => entry.trim() === etag));
+
+// Udgaven, som den ligger på disken lige nu, plus dev-serverens udgivelsestæller (release), de
+// filer, den udgivelse har gjort i stykker (broken), og om indholdet bærer mærker (marked).
+// Tælleren 0 uden brud og mærker giver præcis byggets aftryk. Mærkerne er givet af udgaven, så
+// aftrykket følger indholdet, som det gør for rigtige filer.
+function snapshotBuild(rootDir, release, broken, marked = false) {
+  const changes = release || broken.length ? `${release}:${[...broken].sort().join(',')}` : '';
+  const extra = marked ? `${changes}|marked` : changes;
   try {
     const build = buildId(rootDir, extra);
-    return { build, release, broken: [...broken], worker: stampWorker(readFileSync(path.join(rootDir, 'sw.js'), 'utf8'), build) };
+    return { build, release, broken: [...broken], marked, worker: stampWorker(readFileSync(path.join(rootDir, 'sw.js'), 'utf8'), build) };
   } catch (error) {
     // Uden en gyldig sw.js serveres filerne, som de er: sådan en service worker gemmer intet.
     console.warn(`Udgaven kunne ikke stemples: ${error.message}`);
-    return { build: '', release, broken: [...broken], worker: null };
+    return { build: '', release, broken: [...broken], marked, worker: null };
   }
 }
 
@@ -186,7 +208,7 @@ function snapshotFiles(rootDir) {
 // Statiske fejlregler: path er en adresse eller et præfiks, der slutter med *.
 const matchesPath = (rule, pathname) => (rule.path.endsWith('*') ? pathname.startsWith(rule.path.slice(0, -1)) : rule.path === pathname);
 
-export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = null, handlers = null, seed = false, blobs = null, host = '127.0.0.1', follow = false, build = null } = {}) {
+export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = null, handlers = null, seed = false, blobs = null, host = '127.0.0.1', follow = false, build = null, marked = false, caching = 'host' } = {}) {
   const rootDir = path.resolve(root);
   const api = handlers
     ? await loadFrozenHandlers(rootDir, handlers)
@@ -197,20 +219,23 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
   // Fejlregler pr. mål ('operations' | 'state'): [{ status, remaining }]
   let faults = [];
   let delayMs = 0;
-  // Fejlregler for statiske filer: [{ path, status: 'offline' | 'hang' | 400-599, remaining }]
+  // Fejlregler for statiske filer: [{ path, status: 'offline' | 'hang' | 'hold' | 400-599, remaining }]
   let staticFaults = [];
   const hanging = new Set();
+  // Filer, der holdes tilbage: de besvares først med /__dev/answer — med det, serveren serverer da.
+  let held = [];
   const workerFile = path.join(rootDir, 'sw.js');
   const pageFile = path.join(rootDir, 'index.html');
   // follow: udgaven regnes ud ved hver forespørgsel. Ellers fryses den ved start (eller overtages
   // fra en tidligere server via build, så et scenarie kan "genstarte nettet" uden ny udgave).
-  let frozen = follow ? null : build || snapshotBuild(rootDir, 0, []);
+  const marks = build?.marked ?? Boolean(marked);
+  let frozen = follow ? null : build || snapshotBuild(rootDir, 0, [], marks);
   // En server, der overtager en udgave fra en anden (build), overtager også dens indhold.
   const files = follow ? null : build?.files || snapshotFiles(rootDir);
   if (frozen) frozen.files = files;
   let release = build?.release ?? 0;
   let broken = new Set(build?.broken ?? []);
-  const currentBuild = () => frozen || snapshotBuild(rootDir, release, [...broken]);
+  const currentBuild = () => frozen || snapshotBuild(rootDir, release, [...broken], marks);
 
   if (seed) {
     const { familyOperations } = await import(pathToFileURL(path.join(REPO_ROOT, 'fixtures/family.js')).href);
@@ -240,6 +265,8 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
     staticFaults = pathname ? staticFaults.filter(entry => entry.path !== pathname) : [];
     for (const socket of hanging) socket.destroy();
     hanging.clear();
+    for (const entry of held) entry.request.socket.destroy();
+    held = [];
   };
 
   const takeFault = target => {
@@ -280,9 +307,10 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
     const action = url.pathname.slice('/__dev/'.length);
     if (action === 'dump' && request.method === 'GET') return sendJson(response, 200, memory.dump());
     if (action === 'build' && request.method === 'GET') {
-      const { build: id, release: number, broken: parts } = currentBuild();
-      return sendJson(response, 200, { build: id, release: number, broken: parts });
+      const { build: id, release: number, broken: parts, marked: carries } = currentBuild();
+      return sendJson(response, 200, { build: id, release: number, broken: parts, marked: carries });
     }
+    if (action === 'held' && request.method === 'GET') return sendJson(response, 200, { held: held.map(entry => entry.pathname) });
     if (request.method !== 'POST') return sendJson(response, 405, { error: 'Brug POST' });
     const text = await readBody(request);
     let body = null;
@@ -312,27 +340,37 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
     }
     if (action === 'fail' && typeof body?.path === 'string') {
       // En statisk fil (eller alle under et præfiks: "/src/*") fejler: 'offline' lukker forbindelsen,
-      // 'hang' svarer aldrig, en fejlkode svarer med den. count: et antal gange eller 'always'.
+      // 'hang' svarer aldrig, 'hold' holdes tilbage til /__dev/answer, en fejlkode svarer med den.
+      // count: et antal gange eller 'always'.
       const { path: target, status } = body;
       const count = body.count === 'always' ? Number.MAX_SAFE_INTEGER : Number.isInteger(body.count) && body.count > 0 ? body.count : 1;
       if (!target.startsWith('/')) return sendJson(response, 400, { error: 'path skal begynde med /' });
-      if (status !== 'offline' && status !== 'hang' && !(Number.isInteger(status) && status >= 400 && status <= 599)) {
-        return sendJson(response, 400, { error: "status skal være en fejlkode (400-599), 'offline' eller 'hang'" });
+      if (status !== 'offline' && status !== 'hang' && status !== 'hold' && !(Number.isInteger(status) && status >= 400 && status <= 599)) {
+        return sendJson(response, 400, { error: "status skal være en fejlkode (400-599), 'offline', 'hang' eller 'hold'" });
       }
       staticFaults.push({ path: target, status, remaining: count });
       return sendJson(response, 200, { ok: true });
     }
     if (action === 'heal') {
-      // Fjerner fejlreglerne for statiske filer (alle, eller kun body.path) og lukker hængende svar.
+      // Fjerner fejlreglerne for statiske filer (alle, eller kun body.path) og lukker hængende og
+      // tilbageholdte svar.
       heal(typeof body?.path === 'string' ? body.path : null);
       return sendJson(response, 200, { ok: true });
+    }
+    if (action === 'answer') {
+      // Besvarer de tilbageholdte filer (alle, eller kun body.path) — med det, serveren serverer nu.
+      const target = typeof body?.path === 'string' ? body.path : null;
+      const now = held.filter(entry => !target || entry.pathname === target);
+      held = held.filter(entry => !now.includes(entry));
+      for (const entry of now) serveFile(entry.request, entry.response, entry.pathname, entry.file).catch(() => entry.response.destroy());
+      return sendJson(response, 200, { ok: true, answered: now.length });
     }
     if (action === 'release') {
       // Lader som om, en ny udgave er lagt op: nyt fingeraftryk i /sw.js og på forsiden. broken: filer,
       // der i den udgave kaster en fejl, så snart de køres (en udgave, der ikke kan starte).
       release += 1;
       broken = new Set(Array.isArray(body?.broken) ? body.broken.filter(entry => typeof entry === 'string') : []);
-      if (!follow) frozen = { ...snapshotBuild(rootDir, release, [...broken]), files };
+      if (!follow) frozen = { ...snapshotBuild(rootDir, release, [...broken], marks), files };
       const { build: id, release: number, broken: parts } = currentBuild();
       return sendJson(response, 200, { ok: true, build: id, release: number, broken: parts });
     }
@@ -379,19 +417,30 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
       request.socket.once('close', () => hanging.delete(request.socket));
       return;
     }
-    if (fault) {
+    if (fault && fault.status !== 'hold') {
       response.writeHead(fault.status, { ...staticHeaders, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
       return response.end('Simuleret fejl fra udviklingsserveren');
     }
     const file = pathname && !pathname.includes('\0') && !hidden ? await findStatic(roots, pathname) : null;
+    if (fault?.status === 'hold') {
+      held.push({ request, response, pathname, file });
+      request.socket.once('close', () => { held = held.filter(entry => entry.request !== request); });
+      return;
+    }
+    return serveFile(request, response, pathname, file);
+  }
+
+  // Svaret på en statisk fil, som serveren serverer den lige nu.
+  async function serveFile(request, response, pathname, file) {
     if (!file) {
-      response.writeHead(file === null ? 403 : 404, { ...staticHeaders, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      // Værten svarer en manglende fil med en HTML-side.
+      response.writeHead(file === null ? 403 : 404, { ...staticHeaders, 'content-type': 'text/html; charset=UTF-8', 'cache-control': 'no-store' });
       return response.end(file === null ? 'Forbudt' : 'Ikke fundet');
     }
     let body = files?.get(file) ?? await readFile(file);
+    const current = currentBuild();
     // Kun appens egen sw.js og forside stemples — ikke den gamle app i et overlay.
     if (file === workerFile || file === pageFile) {
-      const current = currentBuild();
       if (file === workerFile && current.worker) body = Buffer.from(current.worker);
       if (file === pageFile && current.build) {
         try {
@@ -401,13 +450,25 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
         }
       }
     }
-    if ((frozen ? frozen.broken : [...broken]).includes(pathname)) body = Buffer.concat([Buffer.from(BREAK), body]);
-    response.writeHead(200, {
+    if (current.broken.includes(pathname)) body = Buffer.concat([Buffer.from(BREAK), body]);
+    // Mærket står allerførst, så også en udgave, der kaster, har sagt, hvor den kom fra.
+    if (current.marked && current.build && files?.has(file) && file.endsWith('.js')) {
+      body = Buffer.concat([Buffer.from(MARK(pathname, current.build)), body]);
+    }
+    const headers = {
       ...staticHeaders,
       'content-type': CONTENT_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'content-length': body.length,
       'cache-control': 'no-store'
-    });
+    };
+    if (caching === 'host') {
+      headers['cache-control'] = HOST_CACHING;
+      headers.etag = etagOf(body);
+      if (matchesEtag(request.headers['if-none-match'], headers.etag)) {
+        response.writeHead(304, headers);
+        return response.end();
+      }
+    }
+    response.writeHead(200, { ...headers, 'content-length': body.length });
     response.end(request.method === 'HEAD' ? undefined : body);
   }
 

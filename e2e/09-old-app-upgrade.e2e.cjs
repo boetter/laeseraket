@@ -2,6 +2,7 @@
 // logbogen ligger i localStorage, og en bog venter i udbakken. Så kommer den nye udgave.
 // Intet må gå tabt, den ventende bog skal frem, og den gamle cache skal være væk bagefter.
 const assert = require('node:assert/strict');
+const updates = require('./update-helpers.cjs');
 
 // Serveren fejler og slukkes med vilje undervejs.
 const OLD_CACHE = 'laeseraket-shell-v4';
@@ -35,7 +36,7 @@ module.exports = {
 
     // 3) Den nye udgave bliver lagt på samme adresse, med det samme fælles lager.
     await before.close();
-    const after = cleanup(await helpers.startServer(port, { blobs: before.blobs }));
+    const after = cleanup(await helpers.startServer(port, { blobs: before.blobs, marked: true }));
     await page.reload();
     await page.waitForSelector('.tab[data-view="shelf"]');
     // Siden er den nye udgave, hentet fra nettet gennem den gamle service worker. Mærket her
@@ -81,6 +82,7 @@ module.exports = {
         && document.documentElement.dataset.update === undefined;
     }, { old: OLD_CACHE, own: build }), 'den nye service worker tog aldrig over', 30_000);
     assert.equal(await page.evaluate(() => window.__ingenGenindlaesning === true), true, 'siden blev genindlæst under skiftet');
+    await updates.assertOwnModules(page, 'den nye udgave');
     const books = JSON.parse(await helpers.readStorage(page, KEYS.state)).books;
 
     // 5) Og den nye udgave virker uden net.
@@ -90,6 +92,7 @@ module.exports = {
     await helpers.waitForTotal(page, expected.total + 96);
     await helpers.waitForText(page, '#sync', 'Offline');
     assert.equal(await page.evaluate(() => document.documentElement.dataset.build), build, 'samme udgave uden net');
+    await updates.assertOwnModules(page, 'den nye udgave uden net');
     const offlineCaches = await page.evaluate(() => caches.keys());
     assert.equal(offlineCaches.length, 1, `kun den nye udgaves cache: ${offlineCaches}`);
     assert.ok(offlineCaches[0].endsWith(`-${build}`), offlineCaches[0]);

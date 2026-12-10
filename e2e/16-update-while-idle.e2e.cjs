@@ -8,7 +8,7 @@ module.exports = {
   name: 'S16 update-while-idle',
   async run({ browser, port, helpers, cleanup }) {
     const { expected, familyOperations } = await helpers.importEsm('fixtures/family.js');
-    const server = cleanup(await helpers.startServer(port, { seed: true }));
+    const server = cleanup(await helpers.startServer(port, { seed: true, marked: true }));
     const { context, page, errors, assertNoErrors } = await helpers.openPage(browser, { allow: helpers.NETWORK_DOWN, serviceWorkers: 'allow' });
     cleanup(context);
     await updates.countLoads(context);
@@ -17,6 +17,7 @@ module.exports = {
     await helpers.waitForSynced(page);
     await helpers.waitForTotal(page, expected.total);
     const first = await updates.waitForInstalled(page);
+    await updates.assertOwnModules(page);
 
     // En fane mere med appen (fx et barn, der åbner den igen ved siden af).
     const other = await context.newPage();
@@ -40,6 +41,8 @@ module.exports = {
     await updates.waitForInstalled(other, second, 'fane 2 kom aldrig over på den nye udgave');
     assert.equal(await updates.loads(page), 2);
     assert.equal(await updates.loads(other), 2);
+    await updates.assertOwnModules(page, 'fane 1');
+    await updates.assertOwnModules(other, 'fane 2');
     await helpers.waitForTotal(page, expected.total);
     await helpers.waitForTotal(other, expected.total);
     await helpers.waitForSynced(page);
