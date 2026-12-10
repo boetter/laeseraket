@@ -19,6 +19,8 @@ import { createMemoryBlobs } from '../netlify/lib/memory-store.mjs';
 import { LEGACY_BLOB_KEY, LEGACY_STORE } from '../src/legacy.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Så længe går der, fra en forespørgsel er modtaget, til et simuleret netudfald lukker forbindelsen.
+const DROP_AFTER_MS = 50;
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -157,6 +159,17 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
     await writeOperations(memory, familyOperations);
   }
 
+  // Et netudfald: forbindelsen lukkes uden svar, så fetch() fejler. Den lukkes et øjeblik efter
+  // forespørgslen og ikke i samme nu. Lukker serveren, mens forespørgslen endnu er på vej, går
+  // netværksprocessen i Playwrights WebKit (WPE på Linux) af og til ned — og med den forsvinder
+  // testkontekstens localStorage, så et scenarie pludselig "mangler" de data, det selv lagde ind.
+  // Målt med 50 runder ad gangen: 9 nedbrud ved straks-lukning, ingen i 100 runder med pausen.
+  const dropConnection = request => {
+    const { socket } = request;
+    const timer = setTimeout(() => socket.destroy(), DROP_AFTER_MS);
+    socket.once('close', () => clearTimeout(timer));
+  };
+
   const takeFault = target => {
     const rule = faults.find(entry => entry.target === target && entry.remaining > 0);
     if (!rule) return null;
@@ -170,7 +183,7 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
     const fault = takeFault(target);
     if (fault?.status === 'offline') {
       // Lukker forbindelsen uden svar, så fetch() fejler som ved et netværksudfald.
-      request.socket.destroy();
+      dropConnection(request);
       return;
     }
     if (fault) {
