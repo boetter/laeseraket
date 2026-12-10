@@ -15,7 +15,8 @@ import { $, $$, el, plural, reducedMotion } from './dom.js';
 import { createFx, scatterStars } from './fx.js';
 import { createNotice, syncText } from './notice.js';
 import { createPrefs } from './prefs.js';
-import { createRouter, isTyping } from './router.js';
+import { createRouter } from './router.js';
+import { watchUpdates } from './update.js';
 
 // Hver visning hentes først, når den skal ses — og en fejl i én visning kan aldrig vælte de andre.
 const LOAD = {
@@ -27,7 +28,6 @@ const LOAD = {
 const TITLES = { home: 'Familiens Læseraket', shelf: 'Boghylder · Familiens Læseraket', stats: 'Statistik · Familiens Læseraket', admin: 'Data · Familiens Læseraket' };
 const SYNC_PAUSE = 60_000;        // når appen kommer frem igen: synk højst én gang i minuttet
 const SYNC_INTERVAL = 600_000;    // og hvert 10. minut, mens den er fremme
-const STALE_AFTER = 12 * 3_600_000; // efter 12 timer i baggrunden hentes den nyeste udgave af appen
 const WELCOME_WAIT = 4000;          // så længe venter hilsenen højst på familiens fælles logbog
 
 const params = new URLSearchParams(location.search);
@@ -204,16 +204,11 @@ function sync() {
 
 addEventListener('online', sync);
 addEventListener('offline', () => paintStatus({ ...store.status(), phase: 'offline' }));
-// En app, der har stået åben i mange timer, henter den nyeste udgave, når nogen vender tilbage
-// til den — men aldrig midt i en indtastning eller en åben dialog. Alt er gemt, før noget vises,
-// så en genindlæsning mister ingenting.
-const loadedAt = Date.now();
-function reloadIfStale() {
-  if (Date.now() - loadedAt < STALE_AFTER || !navigator.onLine) return false;
-  if ($('dialog[open]') || isTyping($$('input, textarea'))) return false;
-  location.reload();
-  return true;
-}
+// Nye udgaver af appen (se update.js): service workeren registreres, og en ny udgave tager over,
+// når intet barn er midt i noget. Uden service worker henter en app, der har stået åben i mange
+// timer, den nyeste udgave, når nogen vender tilbage til den.
+const updates = watchUpdates();
+const reloadIfStale = () => updates.reloadIfStale();
 
 // Appen ligger ofte åben på en tablet: hent de andres bøger, når nogen kigger på den igen.
 document.addEventListener('visibilitychange', () => {
@@ -362,7 +357,8 @@ paintMute(previous);
 router.start();
 sync().then(settle, settle);
 setTimeout(settle, WELCOME_WAIT);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+// Appen er startet: src/boot.js skal ikke vise sin "Prøv igen".
+document.documentElement.dataset.started = '';
 
 // Når forsiden er på plads, hentes de øvrige visninger i baggrunden: fanerne skifter med det samme,
 // alle dele stammer fra samme udgave af appen, og de ligger klar, hvis nettet forsvinder.

@@ -6,10 +6,18 @@
 //
 // --handlers fixtures/v2-server kører den frosne gamle server i stedet for de nye handlers, på
 // samme hukommelses-store — så en tilbagerulning af Netlify kan efterlignes lokalt.
+//
+// Udgaven: /sw.js og forsiden stemples med samme fingeraftryk som i det byggede dist/ (se
+// stampApp i scripts/shell.mjs), så udvikling og browserscenarier kører produktionens
+// service worker-strategi. Kommandolinjens server følger filerne: gem en fil, og næste
+// forespørgsel giver en ny udgave. En server, som scenarierne starter, holder fast i den udgave
+// (aftryk og appens filer), den læste ved start — andre kan gemme filer i træet imens — og skifter
+// kun aftryk med /__dev/release.
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer } from 'node:http';
 import { register } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import path from 'node:path';
@@ -17,6 +25,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { handleOperations, handleState, STORE_NAME } from '../netlify/lib/handlers.mjs';
 import { createMemoryBlobs } from '../netlify/lib/memory-store.mjs';
 import { LEGACY_BLOB_KEY, LEGACY_STORE } from '../src/legacy.js';
+import { buildId, shellFiles, stampPage, stampWorker } from './shell.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Så længe går der, fra en forespørgsel er modtaget, til et simuleret netudfald lukker forbindelsen.
@@ -142,7 +151,42 @@ async function writeOperations(blobs, operations) {
   return written;
 }
 
-export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = null, handlers = null, seed = false, blobs = null, host = '127.0.0.1' } = {}) {
+// En udgave, som /__dev/release kan gøre i stykker med vilje: modulet kaster, så snart det køres.
+const BREAK = "throw new Error('Udgaven er gjort i stykker med vilje (dev-serverens /__dev/release)');\n";
+
+// Udgaven, som den ligger på disken lige nu, plus dev-serverens udgivelsestæller (release) og de
+// filer, den udgivelse har gjort i stykker (broken). Tælleren 0 uden brud giver præcis byggets aftryk.
+function snapshotBuild(rootDir, release, broken) {
+  const extra = release || broken.length ? `${release}:${[...broken].sort().join(',')}` : '';
+  try {
+    const build = buildId(rootDir, extra);
+    return { build, release, broken: [...broken], worker: stampWorker(readFileSync(path.join(rootDir, 'sw.js'), 'utf8'), build) };
+  } catch (error) {
+    // Uden en gyldig sw.js serveres filerne, som de er: sådan en service worker gemmer intet.
+    console.warn(`Udgaven kunne ikke stemples: ${error.message}`);
+    return { build: '', release, broken: [...broken], worker: null };
+  }
+}
+
+// Indholdet af appens filer, som de ligger ved start. En udgave er både et aftryk og et indhold:
+// gemmer en anden en fil midt i et scenarie, må service workeren ikke installere en blanding af
+// før og efter under ét aftryk (præcis det, en udgave skal beskytte imod).
+function snapshotFiles(rootDir) {
+  const files = new Map();
+  try {
+    for (const url of shellFiles(rootDir)) {
+      if (url !== '/') files.set(path.join(rootDir, url), readFileSync(path.join(rootDir, url)));
+    }
+  } catch (error) {
+    console.warn(`Appens filer kunne ikke læses på forhånd: ${error.message}`);
+  }
+  return files;
+}
+
+// Statiske fejlregler: path er en adresse eller et præfiks, der slutter med *.
+const matchesPath = (rule, pathname) => (rule.path.endsWith('*') ? pathname.startsWith(rule.path.slice(0, -1)) : rule.path === pathname);
+
+export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = null, handlers = null, seed = false, blobs = null, host = '127.0.0.1', follow = false, build = null } = {}) {
   const rootDir = path.resolve(root);
   const api = handlers
     ? await loadFrozenHandlers(rootDir, handlers)
@@ -153,6 +197,20 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
   // Fejlregler pr. mål ('operations' | 'state'): [{ status, remaining }]
   let faults = [];
   let delayMs = 0;
+  // Fejlregler for statiske filer: [{ path, status: 'offline' | 'hang' | 400-599, remaining }]
+  let staticFaults = [];
+  const hanging = new Set();
+  const workerFile = path.join(rootDir, 'sw.js');
+  const pageFile = path.join(rootDir, 'index.html');
+  // follow: udgaven regnes ud ved hver forespørgsel. Ellers fryses den ved start (eller overtages
+  // fra en tidligere server via build, så et scenarie kan "genstarte nettet" uden ny udgave).
+  let frozen = follow ? null : build || snapshotBuild(rootDir, 0, []);
+  // En server, der overtager en udgave fra en anden (build), overtager også dens indhold.
+  const files = follow ? null : build?.files || snapshotFiles(rootDir);
+  if (frozen) frozen.files = files;
+  let release = build?.release ?? 0;
+  let broken = new Set(build?.broken ?? []);
+  const currentBuild = () => frozen || snapshotBuild(rootDir, release, [...broken]);
 
   if (seed) {
     const { familyOperations } = await import(pathToFileURL(path.join(REPO_ROOT, 'fixtures/family.js')).href);
@@ -168,6 +226,20 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
     const { socket } = request;
     const timer = setTimeout(() => socket.destroy(), DROP_AFTER_MS);
     socket.once('close', () => clearTimeout(timer));
+  };
+
+  const takeStaticFault = pathname => {
+    const rule = staticFaults.find(entry => entry.remaining > 0 && matchesPath(entry, pathname));
+    if (!rule) return null;
+    rule.remaining -= 1;
+    staticFaults = staticFaults.filter(entry => entry.remaining > 0);
+    return rule;
+  };
+
+  const heal = pathname => {
+    staticFaults = pathname ? staticFaults.filter(entry => entry.path !== pathname) : [];
+    for (const socket of hanging) socket.destroy();
+    hanging.clear();
   };
 
   const takeFault = target => {
@@ -207,6 +279,10 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
   async function handleDev(request, response, url) {
     const action = url.pathname.slice('/__dev/'.length);
     if (action === 'dump' && request.method === 'GET') return sendJson(response, 200, memory.dump());
+    if (action === 'build' && request.method === 'GET') {
+      const { build: id, release: number, broken: parts } = currentBuild();
+      return sendJson(response, 200, { build: id, release: number, broken: parts });
+    }
     if (request.method !== 'POST') return sendJson(response, 405, { error: 'Brug POST' });
     const text = await readBody(request);
     let body = null;
@@ -223,6 +299,7 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
       }
       faults = [];
       delayMs = 0;
+      heal();
       return sendJson(response, 200, { ok: true });
     }
     if (action === 'seed') {
@@ -232,6 +309,32 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
         await memory.getStore(LEGACY_STORE).setJSON(LEGACY_BLOB_KEY, body.legacy);
       }
       return sendJson(response, 200, { ok: true, written });
+    }
+    if (action === 'fail' && typeof body?.path === 'string') {
+      // En statisk fil (eller alle under et præfiks: "/src/*") fejler: 'offline' lukker forbindelsen,
+      // 'hang' svarer aldrig, en fejlkode svarer med den. count: et antal gange eller 'always'.
+      const { path: target, status } = body;
+      const count = body.count === 'always' ? Number.MAX_SAFE_INTEGER : Number.isInteger(body.count) && body.count > 0 ? body.count : 1;
+      if (!target.startsWith('/')) return sendJson(response, 400, { error: 'path skal begynde med /' });
+      if (status !== 'offline' && status !== 'hang' && !(Number.isInteger(status) && status >= 400 && status <= 599)) {
+        return sendJson(response, 400, { error: "status skal være en fejlkode (400-599), 'offline' eller 'hang'" });
+      }
+      staticFaults.push({ path: target, status, remaining: count });
+      return sendJson(response, 200, { ok: true });
+    }
+    if (action === 'heal') {
+      // Fjerner fejlreglerne for statiske filer (alle, eller kun body.path) og lukker hængende svar.
+      heal(typeof body?.path === 'string' ? body.path : null);
+      return sendJson(response, 200, { ok: true });
+    }
+    if (action === 'release') {
+      // Lader som om, en ny udgave er lagt op: nyt fingeraftryk i /sw.js og på forsiden. broken: filer,
+      // der i den udgave kaster en fejl, så snart de køres (en udgave, der ikke kan starte).
+      release += 1;
+      broken = new Set(Array.isArray(body?.broken) ? body.broken.filter(entry => typeof entry === 'string') : []);
+      if (!follow) frozen = { ...snapshotBuild(rootDir, release, [...broken]), files };
+      const { build: id, release: number, broken: parts } = currentBuild();
+      return sendJson(response, 200, { ok: true, build: id, release: number, broken: parts });
     }
     if (action === 'fail') {
       const target = body?.target;
@@ -265,12 +368,40 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
     }
     // Skjulte filer (.git, .env …) serveres aldrig, heller ikke lokalt.
     const hidden = pathname?.split(/[\\/]/).some(segment => segment.startsWith('.') && segment !== '.well-known');
+    const fault = pathname ? takeStaticFault(pathname) : null;
+    if (fault?.status === 'offline') {
+      dropConnection(request);
+      return;
+    }
+    if (fault?.status === 'hang') {
+      // Svarer aldrig: som en forbindelse, der hænger. /__dev/heal (eller serverens lukning) slipper den.
+      hanging.add(request.socket);
+      request.socket.once('close', () => hanging.delete(request.socket));
+      return;
+    }
+    if (fault) {
+      response.writeHead(fault.status, { ...staticHeaders, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      return response.end('Simuleret fejl fra udviklingsserveren');
+    }
     const file = pathname && !pathname.includes('\0') && !hidden ? await findStatic(roots, pathname) : null;
     if (!file) {
       response.writeHead(file === null ? 403 : 404, { ...staticHeaders, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
       return response.end(file === null ? 'Forbudt' : 'Ikke fundet');
     }
-    const body = await readFile(file);
+    let body = files?.get(file) ?? await readFile(file);
+    // Kun appens egen sw.js og forside stemples — ikke den gamle app i et overlay.
+    if (file === workerFile || file === pageFile) {
+      const current = currentBuild();
+      if (file === workerFile && current.worker) body = Buffer.from(current.worker);
+      if (file === pageFile && current.build) {
+        try {
+          body = Buffer.from(stampPage(body.toString('utf8'), current.build));
+        } catch {
+          // En forside uden data-build serveres, som den er.
+        }
+      }
+    }
+    if ((frozen ? frozen.broken : [...broken]).includes(pathname)) body = Buffer.concat([Buffer.from(BREAK), body]);
     response.writeHead(200, {
       ...staticHeaders,
       'content-type': CONTENT_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
@@ -305,7 +436,14 @@ export async function startDevServer({ port = 8888, root = REPO_ROOT, overlay = 
     server.closeAllConnections?.();
     server.close(() => resolve());
   });
-  return { url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`, blobs: memory, close };
+  return {
+    url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`,
+    blobs: memory,
+    close,
+    // Udgaven, serveren stempler lige nu. Gives den videre som build til en ny server, fortsætter
+    // den samme udgave — som når nettet kommer tilbage uden en ny udgivelse.
+    build: currentBuild
+  };
 }
 
 function parseArgs(argv) {
@@ -325,6 +463,6 @@ function parseArgs(argv) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const options = parseArgs(process.argv.slice(2));
-  const { url } = await startDevServer(options);
+  const { url } = await startDevServer({ follow: true, ...options });
   console.log(`Læseraketten kører på ${url}${options.seed ? ' (med familiens testdata)' : ''}${options.overlay ? ` · overlay: ${options.overlay}` : ''}${options.handlers ? ` · server: ${options.handlers}` : ''}`);
 }

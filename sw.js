@@ -1,3 +1,15 @@
+// Appens service worker: hele appen ("skallen", se scripts/shell.mjs) i én udgave ad gangen.
+//
+// Cachenavnet stemples af scripts/build.mjs (og af dev-serveren) med et fingeraftryk af hele
+// appen; samme aftryk står i <html data-build> på forsiden. Én udgave, én cache, ét navn:
+//  - Skallens filer kommer altid fra denne udgaves egen cache, så en indlæsning aldrig blander
+//    gamle og nye filer, og appen åbner med det samme, også når nettet hænger. Nettet bruges kun,
+//    hvis browseren har smidt en fil ud af cachen — og så kun i NETWORK_WAIT.
+//  - Installationen er alt eller intet, hentet frisk forbi browserens HTTP-cache. Fejler blot én
+//    fil, står den gamle udgave og dens cache præcis som før.
+//  - En ny udgave venter, til siden beder den tage over (src/ui/update.js gør det, når intet barn
+//    er midt i noget). Den sletter så alle andre cacher — også den gamle apps — og tager over.
+//  - Uden aftryk (kildetræet serveret råt af en anden server) gemmes intet, og alt går til nettet.
 const CACHE = 'laeseraket-shell-v6';
 const SHELL = [
   '/',
@@ -17,6 +29,7 @@ const SHELL = [
   '/icons/icon.svg',
   '/index.html',
   '/manifest.webmanifest',
+  '/src/boot.js',
   '/src/changes.js',
   '/src/config.js',
   '/src/derive.js',
@@ -66,14 +79,47 @@ const SHELL = [
   '/src/ui/stats-sections.js',
   '/src/ui/stats-text.js',
   '/src/ui/stats.js',
+  '/src/ui/update.js',
   '/src/ui/welcome.js',
   '/vendor/three/three.module.min.js'
 ];
 
-// Hele skallen hentes, før den nye version tager over. Mangler bare én fil, bliver den gamle version stående.
-self.addEventListener('install', event => event.waitUntil(
-  caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())
-));
+const STAMPED = /-[0-9a-f]{10}$/.test(CACHE);
+const BUILD = STAMPED ? CACHE.slice(-10) : '';
+const NETWORK_WAIT = 4000;
+const FILES = new Set(SHELL);
+const PAGE = '/index.html';
+
+// Alle filer hentes, før noget skrives: fejler én, oprettes cachen slet ikke.
+async function precache() {
+  const responses = await Promise.all(SHELL.map(async url => {
+    const response = await fetch(new Request(url, { cache: 'reload' }));
+    if (!response.ok || response.type !== 'basic') throw new Error(`${url} kunne ikke hentes (${response.status})`);
+    // Indholdet læses med det samme: et ulæst svar holder sin forbindelse optaget, og browseren har
+    // kun nogle få pr. server. Den nye kopi bærer heller ikke en omdirigering med sig (det må et svar
+    // på en sidevisning ikke).
+    return new Response(await response.blob(), { status: response.status, statusText: response.statusText, headers: response.headers });
+  }));
+  const cache = await caches.open(CACHE);
+  try {
+    await Promise.all(SHELL.map((url, index) => cache.put(url, responses[index])));
+  } catch (error) {
+    // Fx fuldt lager: hellere ingen ny udgave end en halv.
+    await caches.delete(CACHE);
+    throw error;
+  }
+}
+
+self.addEventListener('install', event => {
+  if (STAMPED) event.waitUntil(precache());
+});
+
+// Siden siger til, når det er sikkert (se src/ui/update.js og src/boot.js). Før det spørger den,
+// hvilken udgave den ventende service worker serverer, så den ved, om den selv skal genindlæses.
+self.addEventListener('message', event => {
+  if (event.data?.type === 'take-over') self.skipWaiting();
+  if (event.data?.type === 'build') event.ports[0]?.postMessage({ build: BUILD });
+});
 
 self.addEventListener('activate', event => event.waitUntil(
   caches.keys()
@@ -81,25 +127,44 @@ self.addEventListener('activate', event => event.waitUntil(
     .then(() => self.clients.claim())
 ));
 
-// Nettet først, så en ny udgave altid slår igennem. Uden net svarer den gemte skal.
+// Nettet, men aldrig længere end NETWORK_WAIT: en forbindelse, der hænger, må ikke holde appen tilbage.
+function network(request) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), NETWORK_WAIT);
+  return fetch(request, { signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+async function fromShell(url, request) {
+  const cached = await caches.match(url, { cacheName: CACHE });
+  if (cached) return cached;
+  // Kun hvis browseren har ryddet cachen. Svaret gemmes ikke: cachen er udgavens, ikke nettets.
+  return network(request);
+}
+
+// Uden for skallen (fx /dev/*.html) går alt til nettet; alt andet end sidevisninger røres slet ikke
+// og fejler som en almindelig netværksfejl — et modul må aldrig få HTML til svar. En sidevisning
+// uden net får forsiden.
+async function outside(request) {
+  try {
+    return await fetch(request);
+  } catch (error) {
+    const page = request.mode === 'navigate' ? await caches.match(PAGE, { cacheName: CACHE }) : null;
+    if (page) return page;
+    throw error;
+  }
+}
+
 self.addEventListener('fetch', event => {
+  if (!STAMPED) return;
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).pathname.startsWith('/api/')) return;
-  event.respondWith(
-    fetch(request)
-      .then(response => {
-        // Kun gode svar gemmes: en fejlside må aldrig skrive oven i en fil, der virker uden net.
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE).then(cache => cache.put(request, copy)).catch(() => {});
-        }
-        return response;
-      })
-      .catch(async () => {
-        const cached = await caches.match(request);
-        if (cached) return cached;
-        // Kun sidevisninger falder tilbage på forsiden — et modul må aldrig få HTML til svar.
-        return request.mode === 'navigate' ? caches.match('/index.html') : Response.error();
-      })
-  );
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (request.mode === 'navigate' && (url.pathname === '/' || url.pathname === PAGE)) {
+    event.respondWith(fromShell(PAGE, request));
+  } else if (FILES.has(url.pathname)) {
+    event.respondWith(fromShell(url.pathname, request));
+  } else if (request.mode === 'navigate') {
+    event.respondWith(outside(request));
+  }
 });

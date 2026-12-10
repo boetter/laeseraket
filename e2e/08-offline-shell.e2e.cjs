@@ -23,7 +23,8 @@ module.exports = {
     await helpers.waitUntil(() => page.evaluate(async count => {
       if (!navigator.serviceWorker.controller) return false;
       const names = await caches.keys();
-      if (names.length !== 1) return false;
+      // Én udgave, én cache: navnet bærer samme aftryk som forsiden.
+      if (names.length !== 1 || !names[0].endsWith(`-${document.documentElement.dataset.build}`)) return false;
       const cache = await caches.open(names[0]);
       return (await cache.keys()).length >= count;
     }, wanted), 'service workeren fik aldrig hele appen i cachen', 30_000);
@@ -52,8 +53,8 @@ module.exports = {
     const stored = JSON.parse(await helpers.readStorage(page, helpers.KEYS.state));
     assert.ok(stored.books.some(book => book.title === title), 'bogen ligger i localStorage');
 
-    // Serveren kommer tilbage med det samme lager: bogen sendes op af sig selv.
-    const back = cleanup(await helpers.startServer(port, { blobs: online.blobs }));
+    // Serveren kommer tilbage med det samme lager og den samme udgave: bogen sendes op af sig selv.
+    const back = cleanup(await helpers.startServer(port, { blobs: online.blobs, build: online.build() }));
     await page.evaluate(() => dispatchEvent(new Event('online')));
     await helpers.waitForSynced(page);
     assert.ok(helpers.serverOperations(back).some(op => op.book?.title === title), 'serveren har bogen');

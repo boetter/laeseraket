@@ -52,9 +52,12 @@ module.exports = {
     await helpers.waitForText(a.page, '.journey__ride', 'Stop turen');
     assert.equal(await ride.getAttribute('aria-disabled'), null, 'knappen virker under turen');
     assert.equal(await ride.evaluate(node => node === document.activeElement), true, 'fokus bliver på knappen under turen');
+    // Under turen er knappen mærket, så en ny udgave af appen ikke genindlæser siden midt i den.
+    assert.equal(await ride.getAttribute('data-riding'), 'true', 'turen er mærket for update.js');
     // Tastaturet kan stoppe turen med knappen ...
     await a.page.keyboard.press('Enter');
     await helpers.waitForText(a.page, '.journey__ride', 'Flyv med');
+    assert.equal(await ride.getAttribute('data-riding'), null, 'mærket forsvinder, når turen er slut');
     assert.equal(await ride.evaluate(node => node === document.activeElement), true, 'fokus bliver på "Flyv med" efter turen');
     // ... og med Esc.
     await a.page.keyboard.press('Enter');

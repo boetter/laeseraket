@@ -38,6 +38,13 @@ module.exports = {
     const after = cleanup(await helpers.startServer(port, { blobs: before.blobs }));
     await page.reload();
     await page.waitForSelector('.tab[data-view="shelf"]');
+    // Siden er den nye udgave, hentet fra nettet gennem den gamle service worker. Mærket her
+    // forsvinder, hvis siden bliver genindlæst: det må ikke ske, for udgaverne er de samme.
+    const build = await page.evaluate(() => {
+      window.__ingenGenindlaesning = true;
+      return document.documentElement.dataset.build;
+    });
+    assert.match(build, /^[0-9a-f]{10}$/, 'den nye forside bærer sin udgave');
     await helpers.waitForTotal(page, expected.total + 96);
     await helpers.waitForSynced(page);
     // Familien bliver budt velkommen til den nye udgave og kan gå direkte til boghylderne.
@@ -65,11 +72,16 @@ module.exports = {
       assert.equal(card.books, books + extra, reader);
     }
 
-    // 4) Den nye service worker tager over, og den gamle cache er væk.
-    await helpers.waitUntil(() => page.evaluate(async old => {
+    // 4) Den nye service worker installeres og venter, til siden er i ro (velkomsten er lukket);
+    // så tager den over, og den gamle cache er væk. Siden blev ikke genindlæst: udgaverne er de samme.
+    await helpers.waitUntil(() => page.evaluate(async ({ old, own }) => {
       const names = await caches.keys();
-      return Boolean(navigator.serviceWorker.controller) && names.length === 1 && names[0] !== old;
-    }, OLD_CACHE), 'den nye service worker tog aldrig over', 30_000);
+      // data-update forsvinder, når siden har afgjort, at der ikke er mere at gøre.
+      return Boolean(navigator.serviceWorker.controller) && names.length === 1 && names[0] !== old && names[0].endsWith(`-${own}`)
+        && document.documentElement.dataset.update === undefined;
+    }, { old: OLD_CACHE, own: build }), 'den nye service worker tog aldrig over', 30_000);
+    assert.equal(await page.evaluate(() => window.__ingenGenindlaesning === true), true, 'siden blev genindlæst under skiftet');
+    const books = JSON.parse(await helpers.readStorage(page, KEYS.state)).books;
 
     // 5) Og den nye udgave virker uden net.
     await after.close();
@@ -77,6 +89,12 @@ module.exports = {
     await page.waitForSelector('.tab[data-view="shelf"]');
     await helpers.waitForTotal(page, expected.total + 96);
     await helpers.waitForText(page, '#sync', 'Offline');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.build), build, 'samme udgave uden net');
+    const offlineCaches = await page.evaluate(() => caches.keys());
+    assert.equal(offlineCaches.length, 1, `kun den nye udgaves cache: ${offlineCaches}`);
+    assert.ok(offlineCaches[0].endsWith(`-${build}`), offlineCaches[0]);
+    // Bøgerne er præcis de samme som før, også uden net.
+    assert.deepEqual(JSON.parse(await helpers.readStorage(page, KEYS.state)).books, books);
     assertNoErrors();
   }
 };

@@ -106,11 +106,14 @@ export function mountHome(root, ctx) {
     if (!journey?.canRide()) return;
     riding = true;
     ride.textContent = STOP_LABEL;
+    // Mærket fortæller update.js, at siden ikke må genindlæses lige nu: et barn er på tur.
+    ride.dataset.riding = 'true';
     document.addEventListener('keydown', onRideKey);
     try {
       await journey.ride();
     } finally {
       riding = false;
+      delete ride.dataset.riding;
       document.removeEventListener('keydown', onRideKey);
       ride.textContent = RIDE_LABEL;
     }
