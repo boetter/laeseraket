@@ -78,6 +78,7 @@ export function ladder(readers) {
           el('span', { class: 'stats-step__title' }, step.title),
           el('span', { class: 'stats-step__min' }, step.min ? `fra ${fmt(step.min)} sider` : 'start her')
         ]),
+        step.reached ? null : el('span', { class: 'stats-step__lock', 'aria-hidden': 'true' }, '🔒'),
         names ? el('span', { class: 'sr-only' }, ` — her står ${names}`) : null
       ])
     ]);

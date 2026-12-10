@@ -150,7 +150,7 @@ export function mountShelf(root, ctx) {
         words.known ? liquid(`item:${item.id}`, words.share, { label }) : null
       ]),
       el('div', { class: 'reading__actions' }, [
-        keyed(el('button', { type: 'button', class: 'btn btn--gold', onClick: () => openBookmarkSheet(ctx, item.id) }, '🔖 Flyt bogmærket'), `mark:${item.id}`),
+        keyed(el('button', { type: 'button', class: 'btn btn--gold', onClick: () => openBookmarkSheet(ctx, item.id, { fallback: landing(`mark:${item.id}`, 'start') }) }, '🔖 Flyt bogmærket'), `mark:${item.id}`),
         keyed(el('button', { type: 'button', class: 'btn btn--primary', onClick: () => openFinishSheet(ctx, item.id, { fallback: landing('start') }) }, 'Færdig! 🚀'), `finish:${item.id}`)
       ]),
       keyed(el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--small reading__more shelf-more', 'aria-label': `Mere om ${item.title}`, onClick: () => openMoreSheet(ctx, item.id, { fallback: landing(`more:${item.id}`, `wish:${item.id}`, 'start') }) }, '⋯'), `more:${item.id}`)
@@ -182,7 +182,17 @@ export function mountShelf(root, ctx) {
     replace(slots.reading, [title, el('div', { class: 'reading-list' }, list.map(readingCard))]);
     shown = new Set(list.map(item => item.id));
     const first = list.find(item => arrived.has(item.id));
-    if (first) slots.reading.querySelector(`[data-id="${CSS.escape(first.id)}"]`).scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+    if (!first) return;
+    const card = slots.reading.querySelector(`[data-id="${CSS.escape(first.id)}"]`);
+    card.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+    // Kom man hertil fra en anden side (fx "Se hylden", eller efter "Fortryd" på forsiden), står fokus
+    // ingen steder. Så følger det med hen til bogen — ellers landede det på sidens overskrift, som
+    // siden netop er rullet væk fra, og tastaturet begyndte uden for skærmen.
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || focused.closest('[hidden]')) {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+    }
   }
 
   function renderWish() {

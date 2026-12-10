@@ -38,13 +38,24 @@ module.exports = {
     await helpers.waitForTotal(B, expected.total + 160);
     assert.equal(await B.inputValue('#add-form [name="title"]'), TITLE, 'det skrevne bliver stående');
 
-    await B.click('.add__submit');
+    // Hugo trykker to gange hurtigt efter hinanden (et dobbelttryk).
+    await B.evaluate(() => {
+      const button = document.querySelector('.add__submit');
+      button.click();
+      button.click();
+    });
     await helpers.waitForText(B, '#notice', `“${TITLE}” er allerede sendt afsted — siderne tæller med.`);
-    // Formularen er tømt, så et tryk mere ikke kan tælle siderne igen.
+    // Formularen er tømt, så et tryk mere ikke kan tælle siderne igen — og det andet tryk bad ikke
+    // om titlen på en bog, der lige er sendt.
     assert.equal(await B.inputValue('#add-form [name="title"]'), '');
     assert.equal(await B.inputValue('#add-form [name="pages"]'), '');
-    // Knappen ser slukket ud (aria-disabled), men kan trykkes — Playwright regner den for slået fra.
-    await B.click('.add__submit', { force: true });
+    assert.equal(await B.locator('#add-missing').isHidden(), true, 'et dobbelttryk må ikke bede om titlen');
+    // Lidt senere siger knappen igen, hvad der mangler. Den ser slukket ud (aria-disabled), men kan
+    // trykkes — Playwright regner den for slået fra.
+    await helpers.waitUntil(async () => {
+      await B.click('.add__submit', { force: true });
+      return !(await B.locator('#add-missing').isHidden());
+    }, 'knappen sagde aldrig igen, hvad der mangler');
     await helpers.waitForText(B, '#add-missing', 'Skriv bogens titel.');
 
     // Bogen findes én gang, og familiens sider er steget med bogens sider præcis én gang.

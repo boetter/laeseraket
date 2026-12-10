@@ -9,7 +9,10 @@ export function createHero(ctx) {
   const sub = el('p', { id: 'hero-sub', class: 'hero__sub' });
   const chips = el('div', { id: 'hero-chips', class: 'hero__chips' });
   const empty = el('p', { id: 'hero-empty', class: 'hero__empty', hidden: true }, 'Endnu ingen bøger i loggen — tast den første og send raketten afsted.');
-  const node = el('section', { class: 'hero' }, [sub, chips, empty]);
+  // Forsidens overskrift, kun for skærmlæsere og tastatur: her lander fokus, når man kommer til
+  // forsiden fra en anden side (viewHeading i main.js), så man begynder øverst og ikke midt på siden.
+  const heading = el('h2', { class: 'sr-only' }, 'Så langt er vi nået');
+  const node = el('section', { class: 'hero' }, [heading, sub, chips, empty]);
   let chipSignature = '';
 
   // På telefonen er mærkaterne én række, man kan skubbe sidelæns. En blød fade ved den kant,

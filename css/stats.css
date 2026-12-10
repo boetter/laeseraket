@@ -178,11 +178,9 @@
   background: linear-gradient(180deg, var(--space-3), var(--space-2));
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .1), 0 5px 0 var(--edge);
 }
-.stats-step--locked .stats-step__block::after {
-  position: absolute; top: 6px; right: 6px; font-size: 12px; line-height: 1;
-  content: '🔒';
-  content: '🔒' / '';
-}
+/* Låsen sidder i hjørnet af de høje klodser; i rækkerne på smallere skærme står den for enden af
+   rækken, efter sidetallet, så den aldrig ligger oven på teksten. */
+.stats-step__lock { position: absolute; top: 6px; right: 6px; font-size: 12px; line-height: 1; }
 .stats-step--locked .stats-step__title { color: var(--muted); }
 .stats-step--locked .stats-step__min { color: var(--faint); }
 .stats-step__level {
@@ -193,7 +191,8 @@
 }
 .stats-step--locked .stats-step__level { color: var(--muted); background: linear-gradient(180deg, var(--space-5), var(--space-4)); }
 .stats-step__text { display: grid; gap: 4px; min-width: 0; width: 100%; }
-.stats-step__title { font: 600 14px/1.1 var(--display); color: var(--ink); overflow-wrap: anywhere; hyphens: auto; }
+/* Navnet brydes kun ved bindestregen (Univers-legende): klodserne er brede nok til resten. */
+.stats-step__title { font: 600 14px/1.1 var(--display); color: var(--ink); overflow-wrap: normal; hyphens: manual; }
 .stats-step__min { font-size: 11.5px; line-height: 1.2; color: var(--muted); }
 .stats-ladder__next { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
 
@@ -248,14 +247,28 @@
   .stats-race__row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 14px; }
   .stats-race__tube { grid-column: 1 / -1; grid-row: 2; }
   .stats-race__numbers { grid-column: 3; grid-row: 1; }
-  /* stigen bliver en lodret liste med den højeste rang øverst */
+}
+/* Stigen bliver en lodret liste med den højeste rang øverst, så snart de ti klodser er for smalle
+   til navnene på én linje (Galaksekaptajn). Hellere en liste end "Kometjæge-r" på en iPad. */
+@media (max-width: 1239px) {
   .stats-ladder__steps { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .stats-step { flex-direction: row-reverse; align-items: center; gap: 10px; grid-row: calc(10 - var(--i)); }
   .stats-step__crowd { flex: none; justify-content: flex-end; min-height: 0; min-width: 34px; padding: 0; }
   .stats-step__block { flex: 1; flex-direction: row; height: auto; min-height: 52px; padding: 8px 14px; text-align: left; border-radius: 12px; }
   .stats-step__text { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 10px; }
-  .stats-step__title { font-size: 16px; }
+  .stats-step__title { font-size: 16px; overflow-wrap: break-word; }
   .stats-step__min { font-size: 13px; }
+  .stats-step__lock { position: static; flex: none; align-self: center; }
+}
+/* Telefon: navnet står over sidetallet, så de lange navne (Galaksekaptajn, Univers-legende) har
+   hele bredden og ikke brydes et bogstav før enden. */
+@media (max-width: 560px) {
+  .stats-step__text { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+}
+@media (max-width: 380px) {
+  .stats-ladder { padding-inline: 14px; }
+  .stats-step { gap: 8px; }
+  .stats-step__block { gap: 8px; padding-inline: 12px; }
 }
 @media (max-width: 720px) {
   .stats-chart { --plot: 150px; }

@@ -261,17 +261,26 @@ function viewHeading() {
 let shownRoute = '';
 function closeSheets() {
   for (const dialog of $$('dialog.sheet[open]')) {
-    dialog.addEventListener('close', () => queueMicrotask(() => {
-      const focused = document.activeElement;
-      if (!focused || focused === document.body || !focused.isConnected || focused.closest('[hidden]')) viewHeading()?.focus({ preventScroll: true });
-    }), { once: true });
+    dialog.addEventListener('close', () => queueMicrotask(focusView), { once: true });
     dialog.close();
   }
+}
+
+// Står fokus ingen steder (på <body>, eller på noget, der er væk eller skjult), flyttes det til
+// overskriften i den visning, der er fremme. Det sker, når et ark lukkes ved et sideskift, og når
+// selve siden skiftes: browseren slipper fanebladets link, idet adressen skifter, og knappen, der
+// sendte én videre fra en anden side, er skjult nu. Uden det begynder tastaturet og skærmlæseren
+// forfra øverst i dokumentet efter hvert skift.
+function focusView() {
+  const focused = document.activeElement;
+  if (!focused || focused === document.body || !focused.isConnected || focused.closest('[hidden]')) viewHeading()?.focus({ preventScroll: true });
 }
 
 function showView({ view, param }) {
   if (`${view}/${param}` !== shownRoute) closeSheets();
   shownRoute = `${view}/${param}`;
+  // Den allerførste visning tager ikke fokus: siden er lige åbnet, og ingen har været nogen steder.
+  const switched = view !== active && Boolean(active);
   if (view !== active) {
     if (views[active]) safely(`visningen ${active}`, () => views[active].hide());
     active = view;
@@ -283,7 +292,11 @@ function showView({ view, param }) {
     document.title = TITLES[view];
     scrollTo(0, 0);
   }
-  if (views[view]) return present(view, param);
+  if (views[view]) {
+    present(view, param);
+    if (switched) focusView();
+    return undefined;
+  }
   // En visning bygges første gang, den skal ses — så starter 3D-scenen fx ikke, før nogen kigger.
   const root = $(`#${view}`);
   mounting[view] ||= LOAD[view]()
@@ -299,8 +312,12 @@ function showView({ view, param }) {
     .then(() => {
       if (!views[view]) return;
       // Nåede man at skifte fane imens, vises den nye fane; denne ligger klar til næste gang.
-      if (active === view) present(view, router.current().param);
-      else safely(`visningen ${view}`, () => views[view].hide());
+      if (active === view) {
+        present(view, router.current().param);
+        if (switched) focusView();
+      } else {
+        safely(`visningen ${view}`, () => views[view].hide());
+      }
     });
   return undefined;
 }

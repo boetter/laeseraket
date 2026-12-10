@@ -88,7 +88,9 @@ function bookmarkValue(progress, pages) {
   return [`Side ${fmt(progress)} `, pages > 0 ? el('small', {}, `af ${fmt(pages)}`) : null];
 }
 
-export function openBookmarkSheet(ctx, id) {
+// fallback(): hvor fokus skal hen, når arket lukker — gemmes bogmærket, tegnes kortet om, og
+// knappen, der åbnede arket, er væk.
+export function openBookmarkSheet(ctx, id, { fallback = null } = {}) {
   const item = findItem(ctx, id);
   if (!item) return ctx.announce('Bogen står ikke længere på hylden.');
   const pages = item.pages;
@@ -115,6 +117,27 @@ export function openBookmarkSheet(ctx, id) {
     value.replaceChildren(...bookmarkValue(next, pages).filter(Boolean));
   });
   slider?.addEventListener('input', () => paint(Number(slider.value), slider));
+  // Et barn, der skriver 120, skal få 120 — ikke 1200 eller 0120 efter det, der stod i feltet.
+  // Teksten markeres, hver gang feltet får fokus (når arket åbner, ved et tryk eller med Tab), så
+  // det, der skrives, træder i stedet. Safari sætter selv markøren, lige efter at feltet har fået
+  // fokus, så der markeres også en gang til bagefter. Ved et tryk sætter browseren markøren, hvor
+  // fingeren ramte, så der markeres igen, når fingeren slipper.
+  let fresh = false;
+  const selectAll = () => { if (document.activeElement === number) number.select(); };
+  number.addEventListener('focus', () => {
+    selectAll();
+    queueMicrotask(selectAll);
+    fresh = true;
+  });
+  number.addEventListener('mouseup', event => {
+    if (!fresh) return;
+    fresh = false;
+    event.preventDefault();
+    selectAll();
+  });
+  // Har barnet skrevet noget, sætter et tryk i feltet markøren som normalt.
+  number.addEventListener('input', () => { fresh = false; });
+  number.addEventListener('blur', () => { fresh = false; });
   const quick = step => button(`+${step}`, () => paint(stepProgress(number.value, step, pages)), 'btn shelf-mark__step');
 
   return openSheet({
@@ -134,6 +157,7 @@ export function openBookmarkSheet(ctx, id) {
       error.node
     ],
     actions: ({ close }) => [cancel(close), el('button', { type: 'submit', class: 'btn btn--gold' }, 'Gem bogmærket')],
+    fallback,
     onSubmit(form, { close }) {
       if (!form.reportValidity()) return;
       guarded(form, () => {
