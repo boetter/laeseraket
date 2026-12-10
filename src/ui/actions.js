@@ -10,6 +10,17 @@ import { applyOperation, createBook, createShelfItem, finishShelfItem, now, oper
 const fail = error => ({ ok: false, error });
 const text = value => String(value ?? '');
 const STUCK = 'Ændringen kunne ikke gemmes, fordi en anden enhed har gemt den med en forkert dato. Resten af familiens data er urørt.';
+const DELETED = 'Bogen er slettet på en anden enhed. Den ligger i papirkurven under Data.';
+
+// Fejler en ændring kun på den gemte posts egen oprettelsesdato (en form, de nye regler ikke tager
+// imod), kan familien intet gøre ved den: så får de samme venlige besked som for en post, intet
+// kan vinde over — ikke "Versionsdatoen er ugyldig".
+function oldStampOnly(operation) {
+  const field = operation?.type === 'upsert' ? 'book' : operation?.type === 'shelf' ? 'item' : '';
+  const record = field ? operation[field] : null;
+  if (!record || realStamp(record.createdAt)) return false;
+  return validateNewOperation({ ...operation, [field]: { ...record, createdAt: operation.createdAt } }).ok;
+}
 
 // Står præcis den version, operationen bærer, nu i tilstanden?
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -124,7 +135,7 @@ export function createActions(store) {
   function send(operations, { verify = true } = {}) {
     for (const entry of operations) {
       const check = validateNewOperation(entry);
-      if (!check.ok) return fail(check.error);
+      if (!check.ok) return fail(oldStampOnly(entry) ? STUCK : check.error);
       // Serveren tager ikke imod mere end MAX_OPERATION_BYTES; en større ændring ville sidde fast.
       if (!operationFits(entry)) return fail('Ændringen er for stor til at blive gemt.');
     }
@@ -185,6 +196,8 @@ export function createActions(store) {
   function editBook(id, fields) {
     const old = findBook(id);
     if (!old) return fail('Bogen findes ikke længere.');
+    // Slettet et andet sted, mens formularen stod åben: en rettelse ville ikke kunne ses nogen steder.
+    if (old.deletedAt) return fail(DELETED);
     const given = BOOK_FIELDS.filter(key => fields && Object.hasOwn(fields, key));
     let edited;
     try {

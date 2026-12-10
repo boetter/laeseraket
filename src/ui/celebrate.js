@@ -5,9 +5,9 @@
 // og intet andet end selve præmien stopper appen.
 //
 // En bedrift fejres kun, så længe den holder: trykker barnet "Fortryd", trækkes de fejringer,
-// bogen gav, tilbage — både dem i køen og den, der står på skærmen. Det, der står i kø, huskes
-// i indstillingen 'owed', så en lukket fane ikke mister festen; main.js kalder resume(), når
-// siden er faldet til, og så kommer den.
+// bogen gav, tilbage — både dem i køen og den, der står på skærmen. Det, der står i kø (og
+// præmien, til familien har lukket kortet), huskes i indstillingen 'owed', så en lukket fane ikke
+// mister festen; main.js kalder resume(), når siden er faldet til, og så kommer den.
 import { achievementKeys } from '../derive.js';
 import { el } from './dom.js';
 import { createFx } from './fx.js';
@@ -15,7 +15,8 @@ import {
   badgeToast, goalCard, medalSpotlight, milestoneBanner, moreToast, openPrizeCard, prizeHeadline, rankSpotlight, rankToast
 } from './celebrate-acts.js';
 import {
-  actKeys, actMarks, actText, capQueue, confettiRain, MAX_QUEUE, owedAchievements, owedKeys, planCelebrations, reviseAct, withSpotlights
+  actKeys, actMarks, actText, capQueue, confettiRain, MAX_QUEUE, owedAchievements, owedKeys, planCelebrations, replanQueue, reviseAct,
+  withSpotlights
 } from './celebrate-plan.js';
 
 export { actText, capQueue, planCelebrations } from './celebrate-plan.js';
@@ -64,9 +65,13 @@ export function createCelebrations(ctx) {
     pause = setTimeout(then, ms);
   }
 
+  // Det, der venter, skyldes. Præmien skyldes desuden, til familien har lukket kortet: mister siden
+  // overskriften eller kortet (genindlæsning, lukket fane), kommer præmien igen. De andre akter
+  // skyldes ikke længere, når de først er gået i gang.
   function saveOwed() {
     if (!ctx.prefs) return;
-    const owed = owedKeys(queue.filter(entry => !entry.fixed), pending || {});
+    const prize = current?.kind === 'prize' && current.entry && !current.entry.done ? [current.entry] : [];
+    const owed = owedKeys([...prize, ...queue].filter(entry => !entry.fixed), pending || {});
     const text = JSON.stringify(owed);
     if (text === savedOwed) return;
     savedOwed = text;
@@ -74,26 +79,45 @@ export function createCelebrations(ctx) {
   }
 
   // Trækker de fejringer tilbage, hvis bedrift ikke længere holder: dem i køen i stilhed, den på
-  // skærmen med det samme. En milepæl kan blive til en lavere, der stadig holder.
+  // skærmen med det samme. En milepæl eller rang kan blive til en lavere, der stadig holder.
+  // Er noget trukket tilbage eller skrevet om, planlægges resten af køen forfra (replanQueue), så
+  // det, der stadig skyldes, vises, som var det planlagt alene. En akt, der er vist, er fejret.
   function revise(state = ctx.state?.()) {
     if (!state) return;
     const holding = achievementKeys(state);
+    let changed = false;
     const kept = [];
     for (const entry of queue) {
       const act = entry.fixed ? entry.act : reviseAct(entry.act, holding, state);
+      if (act !== entry.act && entry.act.kind !== 'news') changed = true;
       if (act) kept.push(act === entry.act ? entry : { ...entry, act });
     }
-    queue.splice(0, queue.length, ...kept);
-    const showing = current?.withdraw && !current.entry?.fixed ? current : null;
+    const showing = current?.withdraw && !current.entry?.fixed && !current.entry?.done ? current : null;
+    let first = null;
     if (showing) {
       const act = reviseAct(showing.entry.act, holding, state);
+      if (act !== showing.entry.act) changed = true;
       if (!act) withdraw(showing);
-      else if (act !== showing.entry.act && ['milestone', 'prize'].includes(act.kind)) {
+      else if (act !== showing.entry.act && ['milestone', 'prize', 'rank'].includes(act.kind)) {
         withdraw(showing);
-        queue.unshift({ ...showing.entry, act });
+        first = { ...showing.entry, act };
       }
     }
+    const rest = changed ? capQueue(replanQueue(kept, holding, state), MAX_QUEUE, entry => entry.act.kind) : kept;
+    queue.splice(0, queue.length, ...(first ? [first] : []), ...rest);
     saveOwed();
+  }
+
+  // En anden fane på enheden (fx en, der lå i baggrunden) har vist en fest, der også står i kø her:
+  // den har gemt et 'owed' uden aktens nøgler. Så er festen holdt, og den vises ikke to gange.
+  // Har ingen anden fane skrevet siden, er det gemte vores eget, og intet røres.
+  function shownElsewhere() {
+    const stored = ctx.prefs?.get?.('owed');
+    if (!stored || typeof stored !== 'object' || JSON.stringify(stored) === savedOwed) return;
+    const owes = entry => entry.fixed || !actKeys(entry.act).length || actKeys(entry.act).some(key => Object.hasOwn(stored, key));
+    if (queue.every(owes)) return;
+    queue.splice(0, queue.length, ...queue.filter(owes));
+    savedOwed = JSON.stringify(stored);
   }
 
   function withdraw(showing) {
@@ -125,11 +149,12 @@ export function createCelebrations(ctx) {
       held = true;
       return;
     }
-    // Lige før en akt vises: holder den stadig?
+    // Lige før en akt vises: er den allerede vist i en anden fane — og holder den stadig?
+    shownElsewhere();
     revise();
     const entry = queue.shift();
-    saveOwed();
     if (!entry) {
+      saveOwed();
       busy = false;
       return;
     }
@@ -141,6 +166,8 @@ export function createCelebrations(ctx) {
       current = null;
       wait(GAP, next);
     }
+    // Først nu: præmien, der er gået i gang, skal stå i det gemte, uden et øjeblik at have været væk.
+    saveOwed();
   }
 
   function finished() {
@@ -157,8 +184,17 @@ export function createCelebrations(ctx) {
     }
   }
 
+  // Akten er vist til ende eller lukket af barnet (præmien: familien har lukket kortet): nu er
+  // bedriften fejret og skyldes ikke længere — heller ikke i de få øjeblikke, akten glider ud.
+  function settle(entry) {
+    entry.done = true;
+    remember(entry.act);
+    saveOwed();
+  }
+
   // Den gamle udgave af appen husker viste milepæle i selve tilstanden (state.celebrated) og
-  // fejrer dem så ikke igen. De skrives først, når milepælen faktisk er vist.
+  // fejrer dem så ikke igen. De skrives først, når milepælen er vist — aldrig for en, der blev
+  // trukket tilbage, for så ville den gamle udgave springe festen over, når den nås for alvor.
   function remember(act) {
     try {
       const state = ctx.state?.();
@@ -190,13 +226,19 @@ export function createCelebrations(ctx) {
       onGone();
       return true;
     };
-    const dismiss = () => {
+    const withdraw = () => {
       if (!takeDown()) return undefined;
       const done = () => { node.remove(); finished(); };
       if (calm()) return done();
       node.classList.add('party-leave');
       setTimeout(done, leave);
       return undefined;
+    };
+    // Tiden er gået, eller barnet har trykket: fejret. Et "Fortryd" trækker den bare tilbage.
+    const dismiss = () => {
+      if (gone) return undefined;
+      settle(entry);
+      return withdraw();
     };
     const suspend = () => {
       if (!takeDown()) return;
@@ -207,7 +249,7 @@ export function createCelebrations(ctx) {
       next();
     };
     timer = setTimeout(dismiss, duration);
-    current = { kind, entry, dismiss, withdraw: dismiss, suspend };
+    current = { kind, entry, dismiss, withdraw, suspend };
     return dismiss;
   }
 
@@ -252,7 +294,6 @@ export function createCelebrations(ctx) {
       dismiss = stage(milestoneBanner(act, { avatars: avatars(), onPress }), 'milestone', DURATIONS.milestone, entry, { onGone: stop });
       fx.fanfare?.(false);
       cheer('milestone', act.mark / 100);
-      remember(act);
     } else if (act.kind === 'more') {
       dismiss = stage(moreToast(act, { onPress: () => { dismiss(); ctx.navigate?.('stats'); } }), 'more', DURATIONS.more, entry);
     } else {
@@ -268,16 +309,16 @@ export function createCelebrations(ctx) {
     const fx = ctx.fx || {};
     say(act);
     fx.fanfare?.(true);
-    cheer('goal');
-    if (calm()) {
-      openCard(entry);
-      remember(act);
-      return undefined;
-    }
+    // Uden bevægelse står overskriften stille, uden fyrværkeri og konfetti — men lige så længe:
+    // "Fortryd" nederst skal kunne nås, før kortet lægger sig over hele siden. Rumrejsens
+    // stillbillede af landingen kommer først med kortet.
+    const still = calm();
+    if (!still) cheer('goal');
     const headline = prizeHeadline();
+    if (still) headline.classList.add('party-calm');
     layer.append(headline);
-    fx.burst?.(260, { x: .5, y: .35 });
-    const stop = rain(fx.burst, PRIZE_RAIN);
+    if (!still) fx.burst?.(260, { x: .5, y: .35 });
+    const stop = still ? () => {} : rain(fx.burst, PRIZE_RAIN);
     const timer = setTimeout(reveal, PRIZE_INTRO);
     let gone = false;
     const takeDown = () => {
@@ -288,8 +329,12 @@ export function createCelebrations(ctx) {
       headline.remove();
       return true;
     };
+    // Kortet kommer kun, hvis præmien stadig holder: ellers trækker revise() overskriften tilbage.
     function reveal() {
-      if (takeDown()) openCard(entry);
+      revise();
+      if (!takeDown()) return;
+      if (still) cheer('goal');
+      openCard(entry);
     }
     // Esc eller et nyt akt-kald springer direkte til kortet. Holder præmien ikke længere,
     // forsvinder overskriften igen; står kortet først fremme, er det brugerens at lukke.
@@ -306,7 +351,6 @@ export function createCelebrations(ctx) {
         next();
       }
     };
-    remember(act);
     return undefined;
   }
 
@@ -326,6 +370,8 @@ export function createCelebrations(ctx) {
       },
       onClose: () => {
         stop();
+        // Familien har lukket kortet ("Luk", Esc eller andet): først nu er præmien fejret.
+        settle(entry);
         finished();
       }
     });
@@ -335,12 +381,22 @@ export function createCelebrations(ctx) {
     stop = rain(inner.burst, { ...CARD_RAIN, duration: 1200, waves: 3 }, GIFT_OPENS);
   }
 
-  // Esc fjerner den aktuelle fejring — men lukker et åbent ark, er det arkets tur.
-  document.addEventListener('keydown', event => {
+  // Esc fjerner den aktuelle fejring — men lukker et åbent ark, er det arkets tur. Tager en fejring
+  // tasten, gør den intet andet på siden (fanges derfor først af alle). Og det, tasten udløser, sker
+  // først, når tastetrykket er helt overstået: ellers ville det samme tryk lukke præmiekortet, som
+  // Esc lige har sprunget frem til. Først et nyt tryk lukker kortet, som enhver anden dialog.
+  window.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !current) return;
-    if (document.querySelector('dialog[open]')) return;
-    current.dismiss();
-  });
+    // En holdt tast er ikke et nyt tryk.
+    if (event.repeat && document.querySelector('dialog.party-prize[open]')) {
+      event.preventDefault();
+      return;
+    }
+    if (current.kind === 'news' || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    setTimeout(current.dismiss);
+  }, true);
 
   // Et ark, der åbnes midt i en fejring, tager den af scenen; når arket er væk igen, går køen videre.
   // close bobler ikke, men kan fanges på vejen ned (capture). Et ark, der fjernes uden at blive
@@ -361,7 +417,15 @@ export function createCelebrations(ctx) {
       revise(state);
       const acts = planCelebrations(change, state);
       const grew = Number(change?.totalAfter) > Number(change?.totalBefore);
-      enqueue(acts, { local: Boolean(change?.local), delay: grew && !calm() ? ROCKET_WAIT : 0 });
+      // Præmien venter på raketten, også uden bevægelse: så er der tid til et "Fortryd" først.
+      const wait = grew && (!calm() || acts.some(act => act.kind === 'prize'));
+      enqueue(acts, { local: Boolean(change?.local), delay: wait ? ROCKET_WAIT : 0 });
+    },
+    // Nøglerne, hvis fejring stadig venter eller står på skærmen — også det, resume() ikke har
+    // taget endnu. En akt, der er vist til ende eller lukket, er fejret (se settle()).
+    owed() {
+      const waiting = [...queue, current?.entry].filter(entry => entry && !entry.fixed && !entry.done);
+      return new Set([...waiting.flatMap(entry => actKeys(entry.act)), ...Object.keys(pending || {})]);
     },
     // Det, enheden skyldte at fejre, da den sidst var åben: det, der stadig holder, kommer i kø
     // (enhedens egne bedrifter først); resten er glemt. Kaldes én gang, når siden er faldet til.

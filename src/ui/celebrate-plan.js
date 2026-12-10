@@ -1,8 +1,8 @@
 // Fejringernes drejebog: hvad skal vises, i hvilken rækkefølge og med hvilke ord.
 // Rene funktioner uden DOM, lyd eller lagring — så reglerne kan testes linje for linje,
 // og så alle enheder i familien fejrer præcis det samme.
-import { GOAL, PERSON_GOAL, READERS } from '../config.js';
-import { newAchievements } from '../derive.js';
+import { freshAchievements } from '../changes.js';
+import { GOAL, PERSON_GOAL, RANKS, READERS } from '../config.js';
 import { fmt, plural } from './dom.js';
 
 // Flere end fire store øjeblikke på én gang drukner hinanden; resten samles i én besked.
@@ -60,16 +60,24 @@ export function newsText(books) {
 
 export const moreText = count => `… og ${plural(count, 'bedrift', 'bedrifter')} mere. Se dem under Statistik.`;
 
+const levelOf = key => Number(String(key).split(':')[2]);
+const readerOf = key => String(key).split(':')[1];
+const byLevel = (a, b) => levelOf(b) - levelOf(a);
+
 // Samme bedrift kan komme to gange, når flere ændringer er lagt sammen (mergeChanges).
-// En læser, der er steget flere trin på én gang, fejres kun for det højeste.
+// En læser, der er steget flere trin på én gang, fejres kun for det højeste — men den fejring
+// står også for de trin, der blev sprunget over (lower, højeste først), ligesom en milepæl.
 function tidy(achievements) {
   const list = Array.isArray(achievements) ? achievements.filter(item => item && TYPE_ORDER.includes(item.type)) : [];
   const seen = new Set();
   const bestRank = new Map();
+  const rankKeys = new Map();
   for (const item of list) {
     if (item.type !== 'rank') continue;
-    const best = bestRank.get(item.reader?.id);
-    if (!best || item.rank.level > best.rank.level) bestRank.set(item.reader?.id, item);
+    const id = item.reader?.id;
+    const best = bestRank.get(id);
+    if (!best || item.rank.level > best.rank.level) bestRank.set(id, item);
+    rankKeys.set(id, new Set([...(rankKeys.get(id) || []), achievementKey(item), ...(Array.isArray(item.lower) ? item.lower : [])]));
   }
   const unique = list.filter(item => {
     if (item.type === 'rank' && bestRank.get(item.reader?.id) !== item) return false;
@@ -79,6 +87,10 @@ function tidy(achievements) {
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
+  }).map(item => {
+    if (item.type !== 'rank') return item;
+    const lower = [...rankKeys.get(item.reader?.id)].filter(key => levelOf(key) < item.rank.level).sort(byLevel);
+    return { ...item, lower };
   });
   // Stabil sortering: type først, så familiens rækkefølge — lige ting beholder leveringsordenen.
   return unique
@@ -104,16 +116,17 @@ const markOf = key => Number(String(key).slice('milestone:'.length));
 // Hver akt bærer nøglen til den bedrift, den fejrer: holder bedriften ikke længere (et "Fortryd"),
 // trækkes akten tilbage. En milepæl husker også de lavere milepæle fra samme ændring (lower), så
 // et 75 %-banner, der ikke længere holder, kan blive til det HALVVEJS, der stadig gør.
+// En rang husker på samme måde de trin, den står for, så den kan blive til det højeste, der holder.
 function toAct(item, state, lower = []) {
   const keys = [achievementKey(item)];
+  const below = lower.length ? { lower } : {};
   if (item.type === 'milestone') {
-    const below = lower.length ? { lower } : {};
     if (item.mark >= 100) return { kind: 'prize', prize: typeof state?.prize === 'string' ? state.prize : '', keys, ...below };
     const words = MILESTONE_WORDS[item.mark] || { title: `${item.mark} %`, text: plural(item.pages, 'side', 'sider') };
     return { kind: 'milestone', mark: item.mark, pages: item.pages, title: words.title, text: words.text, keys, ...below };
   }
   const base = { kind: item.type, reader: item.reader, avatar: avatarOf(state, item.reader), keys };
-  if (item.type === 'rank') return { ...base, rank: item.rank };
+  if (item.type === 'rank') return { ...base, rank: item.rank, ...below };
   if (item.type === 'badge') return { ...base, badge: item.badge };
   return base;
 }
@@ -142,10 +155,16 @@ export function planCelebrations(change, state) {
   const candidates = top ? [top, ...rest] : rest;
   const chosen = pickFull(candidates);
   const lower = marks.slice(1).map(achievementKey);
-  acts.push(...chosen.map(item => toAct(item, state, item === top ? lower : [])));
+  acts.push(...chosen.map(item => toAct(item, state, item === top ? lower : item.lower || [])));
   const left = candidates.filter(item => !chosen.includes(item));
-  if (left.length) acts.push({ kind: 'more', count: left.length, text: moreText(left.length), keys: left.map(achievementKey) });
+  if (left.length) acts.push(moreAct(left));
   return acts;
+}
+
+// "… og N bedrifter mere": tæller kun de bedrifter, der står i den; sprungne rangtrin står i lower.
+function moreAct(items) {
+  const lower = items.flatMap(item => item.lower || []);
+  return { kind: 'more', count: items.length, text: moreText(items.length), keys: items.map(achievementKey), ...(lower.length ? { lower } : {}) };
 }
 
 // Nøglerne, en akt står for: dem, der skal holde, og dem, den kan falde tilbage på.
@@ -166,16 +185,46 @@ export function reviseAct(act, holding, state) {
   }
   if (!Array.isArray(act.keys)) return act;
   if (act.kind === 'more') {
-    const keys = act.keys.filter(holds);
+    if (actKeys(act).every(holds)) return act;
+    // Det, der stadig holder — for en rang, der ikke længere holder, det højeste lavere trin, der gør.
+    const below = Array.isArray(act.lower) ? act.lower : [];
+    const under = (top, key) => key.startsWith('rank:') && readerOf(key) === readerOf(top) && levelOf(key) < levelOf(top);
+    const keys = act.keys.map(key => (holds(key) ? key : below.filter(other => under(key, other) && holds(other)).sort(byLevel)[0])).filter(Boolean);
     if (!keys.length) return null;
-    return keys.length === act.keys.length ? act : { ...act, keys, count: keys.length, text: moreText(keys.length) };
+    const lower = below.filter(key => holds(key) && keys.some(top => top.startsWith('rank:') && under(top, key)));
+    const revised = { ...act, keys, count: keys.length, text: moreText(keys.length), lower };
+    if (!lower.length) delete revised.lower;
+    return revised;
   }
   if (act.keys.every(holds)) return act;
-  // En milepæl, der ikke længere holder, kan blive til den højeste lavere, der stadig gør.
+  // En milepæl eller rang, der ikke længere holder, kan blive til den højeste lavere, der stadig gør.
   const lower = Array.isArray(act.lower) ? act.lower : [];
   const index = lower.findIndex(holds);
-  if (index < 0 || !['milestone', 'prize'].includes(act.kind)) return null;
-  return toAct(milestoneItem(markOf(lower[index])), state, lower.slice(index + 1));
+  if (index < 0) return null;
+  if (['milestone', 'prize'].includes(act.kind)) return toAct(milestoneItem(markOf(lower[index])), state, lower.slice(index + 1));
+  const rank = RANKS.find(entry => entry.level === levelOf(lower[index]));
+  if (act.kind !== 'rank' || !rank) return null;
+  const spot = 'spotlight' in act ? { spotlight: act.spotlight } : {};
+  return { ...toAct({ type: 'rank', reader: act.reader, rank }, state, lower.slice(index + 1)), ...spot };
+}
+
+// Køen efter en tilbagetrækning: de ventende akter med nøgler planlægges forfra ud fra det, de
+// stadig står for — som drejebogen ville have planlagt netop de bedrifter, så en "… og N mere",
+// der nu er plads til, bliver til rigtige akter. Enhedens egne bedrifter først, som i resume().
+// Nyheder og prøvebænkens akter bliver på deres pladser; de nye akter tager de gamles.
+// entries er køens { act, local, fixed }-poster; holding er achievementKeys() for tilstanden nu.
+export function replanQueue(entries, holding, state) {
+  const keyed = entry => !entry.fixed && entry.act?.kind !== 'news' && Array.isArray(entry.act?.keys);
+  const planned = owedAchievements(owedKeys(entries.filter(keyed)), holding).flatMap(({ local, achievements }) =>
+    withSpotlights(planCelebrations({ local, news: true, added: [], removed: [], achievements }, state)).map(act => ({ act, local, fixed: false })));
+  let left = entries.filter(keyed).length;
+  const queue = [];
+  for (const entry of entries) {
+    if (!keyed(entry)) queue.push(entry);
+    else if (--left > 0) queue.push(...planned.splice(0, 1));
+    else queue.push(...planned.splice(0));
+  }
+  return queue;
 }
 
 // Milepælene, en akt fejrer, når den vises: dens egen og de lavere fra samme ændring, der holder.
@@ -200,7 +249,7 @@ export function owedKeys(entries, pending = {}) {
 export function owedAchievements(owed, holding) {
   const groups = [true, false].map(local => {
     const keys = Object.entries(owed && typeof owed === 'object' ? owed : {}).filter(([key, mine]) => Boolean(mine) === local && holding.has(key)).map(([key]) => key);
-    return { local, achievements: keys.length ? newAchievements(new Set(), new Set(keys)) : [] };
+    return { local, achievements: keys.length ? freshAchievements(new Set(), new Set(keys)) : [] };
   });
   return groups.filter(group => group.achievements.length);
 }

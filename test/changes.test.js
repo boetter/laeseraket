@@ -99,3 +99,15 @@ test('mergeChanges tåler, at den ene side mangler', () => {
   assert.equal(mergeChanges(undefined, change), change);
   assert.equal(mergeChanges(change, null), change);
 });
+
+test('describeChange: en læser, der springer flere rangtrin, har de sprungne trin med som lower', () => {
+  // Alfred har 329 sider; 3.500 mere giver Galaksekaptajn (7) — trin 3 til 6 er også nye.
+  const after = withBook(familyState, book({ title: 'Tastefejl', pages: 3500 }));
+  const rank = describeChange(familyState, after).achievements.find(item => item.type === 'rank');
+  assert.deepEqual([rank.reader.id, rank.rank.level, rank.lower], ['alfred', 7, ['rank:alfred:6', 'rank:alfred:5', 'rank:alfred:4', 'rank:alfred:3']]);
+  // Et trin, der regnes for kendt, er ikke nyt; ét trin ad gangen giver ingen lower.
+  const known = new Set([...achievementKeys(familyState), 'rank:alfred:3']);
+  assert.deepEqual(describeChange(familyState, after, known, achievementKeys(after)).achievements.find(item => item.type === 'rank').lower, ['rank:alfred:6', 'rank:alfred:5', 'rank:alfred:4']);
+  const one = describeChange(familyState, withBook(familyState, book({ title: 'Rigtig', pages: 350 }))).achievements.find(item => item.type === 'rank');
+  assert.deepEqual([one.rank.level, 'lower' in one], [3, false]);
+});

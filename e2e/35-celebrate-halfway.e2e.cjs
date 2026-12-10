@@ -49,7 +49,12 @@ module.exports = {
     // Banneret er pynt for øjnene; skærmlæsere får teksten i live-området.
     assert.equal(await banner.locator('.party-banner__inner').getAttribute('aria-hidden'), 'true');
 
-    // Data hele vejen ned: bogen er gemt lokalt, milepælen huskes, og serveren har operationen.
+    // Et tryk fjerner banneret. force: banneret bevæger sig og står kun kort, så der ventes ikke på ro.
+    await banner.click({ force: true });
+    await banner.waitFor({ state: 'detached', timeout: 5_000 });
+
+    // Data hele vejen ned: bogen er gemt lokalt, milepælen huskes (nu hvor den er vist), og
+    // serveren har operationen.
     await helpers.waitUntil(async () => {
       const state = JSON.parse(await helpers.readStorage(page, helpers.KEYS.state));
       return visibleTotal(state) === expected.total + 400 && state.celebrated.includes(50);
@@ -57,10 +62,6 @@ module.exports = {
     const local = JSON.parse(await helpers.readStorage(page, helpers.KEYS.state));
     assert.equal(local.books.filter(book => book.id === operation.book.id).length, 1);
     assert.ok(helpers.serverOperations(server).some(op => op.operationId === operation.operationId), 'serveren har bogen');
-
-    // Et tryk fjerner banneret. force: banneret bevæger sig og står kun kort, så der ventes ikke på ro.
-    await banner.click({ force: true });
-    await banner.waitFor({ state: 'detached', timeout: 5_000 });
 
     // Genindlæs: intet fejres igen.
     await page.reload();

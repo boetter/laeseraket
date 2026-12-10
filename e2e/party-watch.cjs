@@ -53,4 +53,24 @@ async function fillBook(page, { reader, title, pages }) {
   await page.fill('#add-form [name="pages"]', String(pages));
 }
 
-module.exports = { PARTY, fillBook, newsAfter, partyLog, prefsOf, stateOf, watchParty };
+// Præmiekortets liv på siden, som den er nu (nulstilles ved genindlæsning): 'open' og 'closed',
+// hver gang dialogen åbner eller lukker, og 'lid', når låget er sprunget af gaven (animationen
+// party-lid er færdig — kun med bevægelse). Læses med prizeEvents(page).
+async function watchPrize(context) {
+  await context.addInitScript(() => {
+    const events = [];
+    window.__prizeEvents = events;
+    new MutationObserver(records => {
+      for (const record of records) {
+        if (record.target.matches?.('dialog.party-prize')) events.push(record.target.open ? 'open' : 'closed');
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    document.addEventListener('animationend', event => {
+      if (event.animationName === 'party-lid') events.push('lid');
+    }, true);
+  });
+}
+
+const prizeEvents = page => page.evaluate(() => [...(window.__prizeEvents || [])]);
+
+module.exports = { PARTY, fillBook, newsAfter, partyLog, prefsOf, prizeEvents, stateOf, watchParty, watchPrize };

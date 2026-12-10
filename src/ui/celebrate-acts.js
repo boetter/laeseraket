@@ -184,9 +184,18 @@ export function openPrizeCard(act, { avatars = {}, calm = false, onCelebrate, on
       el('div', { class: 'party-prize__actions' }, [celebrate, button('Luk', close, 'btn btn--big party-prize__close')])
     ])
   ]);
+  // Kortet er lukket i det øjeblik, det lukkes — ikke først, når 'close' kommer en opgave senere:
+  // så kan en genindlæsning lige efter aldrig nå at bringe præmien tilbage.
+  let closed = false;
+  const done = () => {
+    if (closed) return;
+    closed = true;
+    onClose();
+  };
+  new MutationObserver(() => { if (!dialog.open) done(); }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
   dialog.addEventListener('close', () => {
     dialog.remove();
-    onClose();
+    done();
     if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
   });
   document.body.append(dialog);

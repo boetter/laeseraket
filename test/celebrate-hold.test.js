@@ -106,8 +106,8 @@ test('præmien, der ikke længere holder, kan blive til 75 % — eller forsvinde
   const seventyFive = reviseAct(prize, new Set(['milestone:25', 'milestone:50', 'milestone:75']), base);
   assert.deepEqual([seventyFive.kind, seventyFive.mark, seventyFive.lower], ['milestone', 75, ['milestone:50']]);
   assert.equal(reviseAct(prize, new Set(['milestone:25']), base), null);
-  // Rang og medaljer har ingen reserve.
-  assert.equal(reviseAct({ kind: 'rank', keys: ['rank:hugo:5'], lower: ['rank:hugo:4'] }, new Set(['rank:hugo:4']), base), null);
+  // En medalje har ingen reserve (rangens står i testene om rangtrin nedenfor).
+  assert.equal(reviseAct({ kind: 'badge', keys: ['badge:hugo:books10'], lower: ['badge:hugo:books5'] }, new Set(['badge:hugo:books5']), base), null);
 });
 
 test('state.celebrated får de milepæle, akten fejrer, og som holder', () => {

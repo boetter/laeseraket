@@ -5,9 +5,10 @@
 //   change.news          false, mens en helt ny enhed henter familiens data første gang (intet at fejre)
 //   change.totalBefore / totalAfter   familiens sider før og efter
 //   change.added / removed            læste bøger, der kom til eller forsvandt
-//   change.achievements  de bedrifter, der holder nu og ikke holdt før ændringen
+//   change.achievements  de bedrifter, der holder nu og ikke holdt før ændringen — undtagen en
+//                        fejret bedrift, der kommer tilbage kort efter, at den forsvandt
 import { achievementKeys } from '../derive.js';
-import { describeChange, mergeChanges } from '../changes.js';
+import { describeChange, mergeChanges, trackLost } from '../changes.js';
 import { visibleBooks } from '../state.js';
 import { createStore } from '../store.js';
 import { createActions } from './actions.js';
@@ -63,7 +64,9 @@ const actions = createActions({
 
 // En bedrift er ny, når den holder efter en ændring og ikke gjorde før. Alt, hvad enheden allerede
 // har ved opstart, er gammelt nyt: ingen fejrings-storm, første gang den nye version åbnes.
-// Et "Fortryd" tager bedriften med sig, så den fejres, når den nås igen for alvor.
+// Et "Fortryd", mens festen venter eller står på skærmen, tager bedriften med sig, så den fejres,
+// når den nås igen for alvor. Er festen derimod vist, og kommer bedriften tilbage kort efter, er
+// det ikke nyt (se trackLost i changes.js).
 let previousKeys = achievementKeys(previous);
 // Havde enheden bøger ved opstart, kender den den gamle udgave og får en hilsen (se greet()).
 const upgraded = visibleBooks(previous).length > 0;
@@ -96,6 +99,7 @@ const ctx = {
 // Fejringerne hentes ved siden af resten. Ændringer, der kommer imens, gemmes, til de er klar.
 let celebrations = null;
 let unplayed = null;
+let unplayedKeys = new Set();  // bedrifterne i unplayed: dem skylder enheden at fejre
 let settled = false;    // siden er faldet til (første synk og en eventuel hilsen er overstået)
 let everSynced = false; // familiens fælles logbog er hentet mindst én gang, siden siden blev åbnet
 let welcome = null;     // hilsenen om den nye udgave, mens den står åben
@@ -104,6 +108,7 @@ import('./celebrate.js')
     celebrations = module.createCelebrations(ctx);
     const change = unplayed;
     unplayed = null;
+    unplayedKeys = new Set();
     if (change) safely('fejringerne', () => celebrations.handle(change, store.getState()));
     if (settled) safely('fejringerne', () => celebrations.resume());
   })
@@ -133,7 +138,8 @@ function handleChange() {
       const keys = achievementKeys(state);
       const local = origin === 'local';
       const news = local || primed;
-      const change = { ...describeChange(previous, state, previousKeys, keys), local, news };
+      const known = regained(keys);
+      const change = { ...describeChange(previous, state, known, keys), local, news };
       if (!news) change.achievements = [];
       previous = state;
       previousKeys = keys;
@@ -143,13 +149,31 @@ function handleChange() {
         else waiting[name] = mergeChanges(waiting[name], change);
       }
       if (celebrations) safely('fejringerne', () => celebrations.handle(change, state));
-      else if (news) unplayed = mergeChanges(unplayed, change);
+      else if (news) {
+        unplayed = mergeChanges(unplayed, change);
+        for (const key of keys) if (!known.has(key)) unplayedKeys.add(key);
+      }
       paintMute(state);
       if (welcome) safely('velkomsten', () => welcome.refresh(state, { synced: everSynced }));
     } while (again);
   } finally {
     handling = false;
   }
+}
+
+// Bedrifterne, enheden kender som gamle før ændringen: dem, der holdt, og dem, der er kommet
+// tilbage så kort tid efter, at festen for dem allerede er vist. Husker, hvad der forsvandt.
+function regained(keys) {
+  const stored = prefs.get('lost');
+  const { lost, quiet } = trackLost(stored, previousKeys, keys, owedKeys(), Date.now());
+  if (JSON.stringify(lost) !== JSON.stringify(stored)) prefs.set('lost', lost);
+  return quiet.size ? new Set([...previousKeys, ...quiet]) : previousKeys;
+}
+
+// Det, enheden stadig skylder at fejre: det, der venter eller står på skærmen.
+function owedKeys() {
+  if (celebrations) return celebrations.owed();
+  return new Set([...Object.keys(prefs.get('owed')), ...unplayedKeys]);
 }
 
 /* ---------- synkronisering ---------- */

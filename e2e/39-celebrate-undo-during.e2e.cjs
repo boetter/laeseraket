@@ -1,6 +1,7 @@
 // S39: HALVVEJS står på skærmen, da barnet opdager tastefejlen og trykker "Fortryd": banneret går
-// med det samme, rangen og medaljen, der stod i kø, kommer aldrig — og når bogen kommer igen,
-// kommer HALVVEJS igen. Åbner barnet en bog midt i festen, venter festen, til arket er lukket.
+// med det samme, rangen og medaljen, der stod i kø, kommer aldrig, og den gamle udgave af appen får
+// ikke at vide, at HALVVEJS er fejret — og når bogen kommer igen, kommer HALVVEJS igen. Åbner barnet
+// en bog midt i festen, venter festen, til arket er lukket.
 const assert = require('node:assert/strict');
 const { newsAfter, partyLog, prefsOf, stateOf, watchParty } = require('./party-watch.cjs');
 
@@ -34,6 +35,8 @@ module.exports = {
     const first = await partyLog(page);
     assert.deepEqual(first.map(entry => entry.what), ['milestone:50'], `kun banneret, der blev trukket tilbage: ${JSON.stringify(first)}`);
     assert.deepEqual((await prefsOf(helpers, page)).owed, {}, 'intet at skylde');
+    // Et banner, der blev trukket tilbage, er ikke vist: den gamle udgave må ikke springe HALVVEJS over.
+    assert.equal((await stateOf(helpers, page)).celebrated.includes(50), false, 'milepælen er ikke husket som fejret');
 
     // Bogen for alvor: HALVVEJS igen.
     await helpers.addBook(page, { reader: 'alfred', title: 'Den store krokodille', pages: 350 });
@@ -42,7 +45,6 @@ module.exports = {
     const log = await partyLog(page);
     assert.equal(log.filter(entry => entry.what === 'milestone:50').length, 2);
     assert.ok(log.at(-1).total >= 10_000);
-    assert.ok((await stateOf(helpers, page)).celebrated.includes(50));
 
     // Et tryk på en bog i logbogen midt i festen: banneret går af scenen, mens arket er åbent,
     // og kommer igen, når arket lukkes. (Klikket sendes direkte: banneret ligger over siden.)
@@ -56,6 +58,10 @@ module.exports = {
     const after = await partyLog(page);
     assert.equal(after.filter(entry => entry.what === 'milestone:50').length, 3, 'HALVVEJS vises forfra efter arket');
     assert.deepEqual(after.filter(entry => entry.sheet), [], 'ingen fejring startede bag et åbent ark');
+    // Først når banneret er vist til ende (her: lukket med et tryk), husker den gamle udgave HALVVEJS.
+    await banner.click({ force: true });
+    await banner.waitFor({ state: 'detached', timeout: 5_000 });
+    await helpers.waitUntil(async () => (await stateOf(helpers, page)).celebrated.includes(50), 'milepælen blev ikke husket, da den var vist');
     assertNoErrors();
   }
 };
