@@ -1,150 +1,233 @@
-# Handoff: Familiens Læseraket (family reading-goal app)
+# Familiens Læseraket
 
-## Den deploybare app
+Familiens fælles læselog: Marie, Jacob, Alfred og Hugo læser mod **20.000 sider** fra 1. august 2026 til 1. august 2027. Hver læst bog skubber en raket gennem rummet mod præmieplaneten — og når familien er fremme, venter den præmie, de selv har valgt.
 
-Appen er nu implementeret som en statisk, responsiv webapp med en lille Netlify Function. Den bruger **Netlify Blobs** som familiens fælles lager og browserens `localStorage` som offline-kopi. Det betyder, at der ikke kræves Neon, en separat database eller brugerlogin. Hvis Blob-kaldet midlertidigt fejler, kan appen stadig bruges på den aktuelle enhed, og den forsøger igen ved næste ændring eller genindlæsning.
+Appen er en statisk, installérbar webapp (PWA) med to små Netlify Functions. Den virker uden net, kræver hverken login, database eller byggeværktøjer, og alle enheder i familien deler den samme logbog.
 
-Bøger fra den første udgave (localStorage-nøglen `familielaeseraket-2026` og blob-store'en `familie-laeseraket`) migreres automatisk af `src/legacy.js` — både i browseren og i `/api/state`. Hvert gammelt numerisk id oversættes til det samme UUID hver gang, så den samme bog ikke bliver til en dublet, når flere enheder migrerer hver for sig. Migreringen er skrivebeskyttet: de gamle data røres ikke, og rettelser eller sletninger i v2 vinder altid over den migrerede udgave.
+> Appen har med vilje ingen loginbeskyttelse. Enhver med sidens adresse kan se og ændre logbogen. Brug en svært gættelig Netlify-adresse, og del den kun med familien.
 
-### Raketten
+## Det kan den
 
-Forsiden er den animerede raketbane fra prototypen: stjernehimmel, optællende sidetæller, raket der glider mod planeten, milepæle ved 25/50/75 %, badges pr. læser, konfetti og små toner ved hver ny bog, og en fejringsskærm når de 20.000 sider er i hus. Fejrede milepæle huskes i `celebrated`, så de kun fyrer af én gang. Lyden kan slås fra med højttalerknappen, og `prefers-reduced-motion` slår både optælling og konfetti fra.
+- **Forside** — den store sidetæller og **rumrejsen i 3D**: raketten flyver fra Jorden forbi månen (25 %), rustplaneten (50 %) og isplaneten (75 %) til præmieplaneten. Tryk på raketten for at give den fart, eller tag hele turen med "Flyv med 🚀". På en telefon viser et lille rejsekort under scenen hele ruten. Herunder familiens fire kort (rang, medaljer og den bog, hver læser er i gang med), "Ny bog læst?" og logbogen med søgning, filtre, redigering og papirkurv.
+- **Boghylder** — hver læser har sin egen hylde: **Læser nu** (med et bogmærke, der flyttes, efterhånden som man læser), **Vil læse** (ønskehylden) og **Har læst** (reolen med ryggen af alle læste bøger). Når en bog på hylden er læst færdig, sendes den afsted med "Færdig! 🚀" og tæller med i familiens sider. Hver læser vælger sin egen figur.
+- **Statistik** — nøgletal, sider pr. måned, kapløbet mod de personlige 5.000 sider, rangstigen (ti trin fra Rumkadet til Univers-legende), medaljetavlen og hele rejsen mod målet.
+- **Data** — synkroniseringsstatus, backup (hent alt som fil, bogliste til regneark, læs en kopi ind med forhåndsvisning), valg af visning (automatisk, 3D eller enkel bane), lyd og papirkurv.
+- **Fejringer** — nye medaljer, nye rangtrin, personlige mål og familiens milepæle ved 25, 50, 75 og 100 % fejres med lyd, konfetti og fyrværkeri i rummet. Ved 100 % lander raketten på præmieplaneten. En bedrift fejres, når den bliver nået — også på familiens andre enheder, næste gang de er fremme. Fortryder man bogen, forsvinder festen igen og kommer tilbage, når bedriften nås for alvor. Præmiekortet bliver stående, til familien selv lukker det (Esc lukker det først, når gaven er pakket ud) — og kommer igen, hvis siden blev genindlæst eller lukket, før nogen nåede at lukke det. Er det lukket i én fane, kommer det ikke igen i en anden.
 
-To ting skal holdes i hævd, når forsiden ændres:
+Lyden slås til og fra med højttalerknappen øverst. Har enheden bedt om mindre bevægelse (`prefers-reduced-motion`), står rumrejsen stille som et billede, og fejringerne bliver rolige. Kan enheden ikke vise 3D — eller vælger I "Enkel bane" under Data → Visning — vises rejsen som en 2D-bane med de samme oplysninger.
 
-- **Skrifttyperne er selvhostede** i `fonts/` (Fredoka og Atkinson Hyperlegible, begge OFL 1.1). CSP'en tillader kun `font-src 'self'`, så et link til Google Fonts vil blive afvist, og overskrifterne falder tilbage til systemets skrift.
-- **Inline `style`-attributter virker ikke.** CSP'en sætter `style-src 'self'` uden `'unsafe-inline'`, så alt der placerer raket, farver, søjler og stjerner skal sættes gennem CSSOM (`node.style.…`). Hjælperen `el()` i `app.js` gør det automatisk for `style`.
+## Jeres data
 
-> Appen har med vilje ingen loginbeskyttelse. Enhver med sidens adresse kan derfor se og ændre logbogen. Brug en svært gættelig Netlify-adresse, og del den kun med familien.
+Intet i appen sletter data. Sådan hænger det sammen:
 
-### Lokal udvikling
+- **Alt gemmes først på enheden** (`localStorage`) og sendes derefter til familiens fælles lager (Netlify Blobs). Uden net virker alt som normalt; ændringerne venter i en udbakke og sendes, når nettet er tilbage.
+- **Serveren gemmer hver ændring som sin egen post** og overskriver aldrig noget. Den nyeste version af en bog vinder; en sletning er et mærke på bogen ("papirkurv") og ikke en fysisk sletning, så alt kan gendannes.
+- **Opgraderinger er bagudkompatible.** Data fra de tidligere udgaver læses uændret. Lige før den første ændring i en ny udgave gemmer enheden en ordret sikkerhedskopi af sine gamle data (kan hentes under Data → Backup). En enhed, der stadig kører en ældre udgave af appen, kan fortsat læse og skrive i den fælles logbog side om side med de nye — den viser bare ikke boghylderne.
+- **Mangler serveren noget, som en enhed har** (fx efter en fejl på serveren), sender enheden det op igen af sig selv. Afviser serveren en ændring, bliver den liggende på enheden, forsøges igen senere og vises som en advarsel øverst, til den er kommet igennem.
+- **Backup:** Data → "Hent alt som fil (JSON)" giver en komplet kopi. Den kan læses ind igen på enhver enhed; indlæsningen fletter bog for bog og kan aldrig overskrive nyere data.
+
+Tre ting, som er gode at vide, hvis man selv roder med driften:
+
+- **Et Deploy Preview på Netlify bruger det samme lager som den rigtige side.** Brug det til at kigge, ikke til at taste prøvedata ind — de ville havne i familiens logbog.
+- **Ret aldrig en post i lageret i hånden.** Posterne under `operations/` skrives én gang og læses derefter fra en samlet kopi (`packs/operations-v1`), som serveren selv vedligeholder for at svare hurtigt. Kopien er kun en genvej: den må altid slettes, og serveren bygger den op igen af sig selv.
+- **Skal siden rulles tilbage til udgaven fra før boghylderne,** går ingen data tabt, men tre ting kan se forkerte ud, indtil den nye udgave er tilbage:
+  - Den gamle server læser højst 5.000 ændringer ad gangen og kan derfor vise for lidt, hvis logbogen er vokset ud over det. Med familiens tempo (et par tusinde ændringer på et læseår) er grænsen langt væk.
+  - En enhed, der har en ændring på en boghylde eller en figur liggende i udbakken (lavet uden net), står som "Offline" i den gamle udgave og hverken sender eller henter, fordi den gamle server ikke kender den slags ændringer. Det, der tastes på enheden imens, gemmes på enheden og sendes op, så snart den nye udgave er tilbage.
+  - En enhed, der stadig viser den nye udgave (den ligger i enhedens cache), mens serveren er rullet tilbage, opdager, at serveren mangler hyldebøger og figurer, og sender dem op igen. Den gamle server afviser dem, så enheden viser advarslen "… ændringer kunne ikke gemmes i familiens fælles logbog endnu" med dem alle talt med. Læste bøger synkroniseres som normalt imens, og resten kommer igennem af sig selv, når den nye udgave er tilbage.
+
+## Lokal udvikling
+
+Den indbyggede udviklingsserver har ingen afhængigheder. Den sender præcis de samme sikkerhedsheadere som produktionen (læst fra `netlify.toml`), kører de rigtige funktioner mod et lager i hukommelsen og starter med en realistisk kopi af familiens data:
+
+```bash
+npm run dev:lite
+```
+
+Åbn derefter `http://127.0.0.1:8888/`. Nyttige adresser:
+
+| Adresse | Hvad |
+| --- | --- |
+| `/?still=1` | fryser al bevægelse (til skærmbilleder) |
+| `/?journey=2d` og `/?journey=3d` | tvinger rumrejsens visning |
+| `/#shelf/hugo`, `/#stats`, `/#admin` | direkte til en fane |
+| `/dev/kit.html` | hele designsystemet på én side |
+| `/dev/journey.html` | rumrejsen alene, med knapper til alle dens tilstande |
+| `/dev/celebrate.html` | prøvebænk for fejringerne |
+
+Filerne i `dev/` er kun til udvikling og kommer ikke med i den færdige app.
+
+Vil man køre præcis som på Netlify — med de rigtige funktioner og Netlifys lokale Blob-lager — er det:
 
 ```bash
 npm install
+```
+
+```bash
 npm run dev
 ```
 
-`netlify dev` starter både den statiske side og Blob-funktionen. En almindelig statisk filserver kan vise designet, men `/api/state` vil da være offline, så kun den lokale browserkopi bruges.
+## Test
 
-### Deploy på Netlify
+```bash
+npm run check
+```
 
-1. Push repository til GitHub/GitLab, og vælg **Add new site → Import an existing project** i Netlify.
-2. Netlify læser automatisk `netlify.toml`: build-kommandoen er `npm run build`, publiceringsmappen er `dist`, og function-mappen er `netlify/functions`.
+```bash
+npm test
+```
+
+```bash
+npm run e2e
+```
+
+- `npm run check` er et syntakstjek af alle JavaScript-filer.
+- `npm test` kører **enhedstestene** (`node --test`). De dækker datamodellen, sammenfletningen, synkroniseringen, serverens funktioner, alle afledte tal og visningernes logik. `test/compat.test.js` holder den nye kode op mod frosne kopier af den forrige udgave (`fixtures/v2-app` og `fixtures/v2-server`): gamle data skal give præcis de samme tal, og gamle klienter skal kunne tale med den nye server.
+- `npm run e2e` kører **hele appen i en rigtig browser** mod udviklingsserveren: opgradering uden datatab, to enheder, offline og online, langsomt net, afviste ændringer, en server der har mistet data, gammel klient mod ny server, en ny udgave mens nogen skriver, en afbrudt hentning, et net der hænger, en udgave der er gået i stykker — og de daglige handlinger på forsiden, boghylderne, statistikken, Data-siden og i fejringerne. Hver uventet fejl i browserens konsol får et scenarie til at fejle, så et brud på sikkerhedspolitikken (CSP) bliver opdaget.
+- `fixtures/family.js` er en realistisk stand-in for familiens data (samme antal bøger og sider pr. læser som i produktion).
+
+Browser-scenarierne bruger Playwright, som ikke er en fast afhængighed. Det hentes sådan:
+
+```bash
+npm install --no-save playwright@1.63.0
+```
+
+```bash
+npx playwright install chromium webkit
+```
+
+Scenarierne kører i Chromium, medmindre andet er valgt. Safari-motoren (WebKit, som iPhone og iPad bruger) vælges med en miljøvariabel:
+
+```bash
+E2E_BROWSER=webkit npm run e2e
+```
+
+På GitHub kører det hele ved hvert push (`.github/workflows/ci.yml`): syntakstjek, enhedstest og build i ét job, og browser-scenarierne i både Chromium og WebKit.
+
+Fejler et scenarie, viser kørslen også, hvad siderne så: fejl i konsollen, fejl i siden og kald, der ikke kom igennem. Scenarierne genindlæser først en side, når den er færdig med at hente sine egne dele. Playwrights WebKit på Linux kan nemlig miste sin netværksproces, hvis en side genindlæses midt i en bølge af hentninger; så kommer siden op uden sine filer (`WebKit encountered an internal error`), og dens `localStorage` er væk. Det er en fejl i testbrowseren, ikke i appen — og kørslen siger det, hvis det sker.
+
+## Deploy på Netlify
+
+1. Push repository til GitHub, og vælg **Add new site → Import an existing project** i Netlify.
+2. Netlify læser `netlify.toml`: build-kommandoen er `npm run build`, publiceringsmappen er `dist`, og function-mappen er `netlify/functions`.
 3. Deploy. Der skal ikke oprettes miljøvariabler eller en ekstern database.
 
-Den første browser med eksisterende lokale data uploader dem, hvis det fælles lager endnu er tomt. Derefter hentes den fælles logbog ved hver sideindlæsning. Appen viser altid synkroniseringsstatus øverst.
+`npm run build` kopierer appen til `dist/` og stempler den med et fingeraftryk af alle appens filer — både i service workerens cachenavn (`sw.js`) og på forsiden (`<html data-build>`). Én udgave, én cache, ét navn.
 
-## Overview
-A single-page app for one family (Marie, Jacob, Alfred, Hugo) tracking pages read from **1 Aug 2026 to 1 Aug 2027**. Shared goal: **20,000 pages** (family) / **5,000 pages** per person. Members log finished books; an animated rocket travels along a track toward a prize planet as the family total grows. Milestones (25/50/75/100%) trigger confetti + sound; reaching 100% reveals the family's self-chosen prize. All UI copy is Danish — keep strings verbatim as listed below.
+### Sådan når en ny udgave frem til en enhed
 
-## About the Design Files
-The bundled `Familiens Læseraket.dc.html` is a **design reference created in HTML** — a working prototype showing intended look and behavior, not production code to copy directly. Recreate it in the target codebase's environment (React, Vue, Svelte, etc.) using its established patterns. If no codebase exists, a small client-only React or Svelte app with localStorage persistence is appropriate; no backend is required (single-device use is accepted by the family — optional future work: sync via a tiny backend).
+1. Når appen åbnes, kommer frem på skærmen igen (højst hver halve time) eller får net igen, spørger den efter en ny udgave.
+2. Den nye udgave hentes i baggrunden — alt eller intet. Hver fil skal ligne det, den er (et hotel-wi-fi, der svarer med sin loginside på alt, kommer ikke i cachen), og når den sidste fil er hentet, skal serveren stadig servere den samme udgave. Er en nyere lagt op imens, kasseres det hele, og den nyere hentes i stedet. Fejler noget, bliver den gamle udgave stående præcis som før, og enheden prøver igen efter 1 minut, så efter 5 minutter og derefter hver halve time.
+3. Den nye udgave venter, til det er et godt øjeblik: ingen skriver i et felt, intet ark er åbent, ingen fejring er på skærmen, ingen er på tur med raketten, ingen har rørt skærmen de sidste fire sekunder, og siden er færdig med at hente sine egne dele. Så tager den over, den gamle cache slettes, og siden genindlæses af sig selv i den nye udgave. Er flere faner åbne, skifter hver fane, når den selv er i ro.
+4. Alt, hvad familien har tastet, er gemt på enheden, før noget vises. En genindlæsning mister derfor ingenting.
 
-The file is a self-opening Design Component: markup lives between `<x-dc>` tags with `{{ hole }}` bindings; logic is a `class Component` in the `data-dc-script` block. Read it as spec: inline styles = exact styling; `renderVals()` = derived state and handlers.
+Et almindeligt "genindlæs" henter altså ikke en ny udgave med det samme; den kommer af sig selv gennem tjekket ovenfor. Kan en udgave slet ikke starte, viser forsiden "Raketten kunne ikke starte" med knappen "Prøv igen", som henter en rettet udgave, så snart den findes.
 
-## Fidelity
-**High-fidelity.** Colors, typography, spacing, copy, animation timings, and sounds are final. Recreate pixel-perfectly.
+En enhed, der endnu kører udgaven fra før boghylderne, får den nye udgave, næste gang den åbner appen med net. Uden net fortsætter den i den gamle udgave, til nettet er tilbage.
 
-## Screens / Views
+## Arkitektur
 
-### 1. Forside (home) — default view
-Desktop-first, max-width 1180px centered, padding 26px 32px 64px. Page background: `linear-gradient(180deg,#070B1E 0%,#0B1026 45%,#1B2450 100%)`, min-height 100vh. Behind content: ~110 white twinkling stars (1–3.2px circles, random position, `twinkle` 2–5s ease-in-out infinite, random negative delay). A full-viewport `<canvas>` (fixed, pointer-events:none, z-60) renders confetti.
+Ingen frameworks og intet byggetrin: browseren indlæser ES-moduler direkte. Det eneste bibliotek er three.js, som ligger i `vendor/`.
 
-**Header row** (flex, space-between):
-- Title "Familiens Læseraket" — Fredoka 600, 27px. Sub-line "1. august 2026 → 1. august 2027" — 14px `#93A0C9`.
-- Right: tab pills "Forside" / "Statistik" (padding 9px 18px, radius 999, Fredoka 500 15px; active: bg `rgba(255,255,255,.1)`, border `rgba(255,255,255,.18)`, text `#EAF0FF`; inactive: transparent, text `#93A0C9`) + round sound-toggle button 40px (🔊/🔇, border `rgba(255,255,255,.14)`, bg `rgba(255,255,255,.05)`).
+### Data
 
-**Counter block** (centered, margin-top 42px):
-- Family total — Fredoka 700, 88px, `text-shadow: 0 0 44px rgba(255,107,53,.3)`. Animated count-up (see Interactions). Danish thousands format ("1.234").
-- Sub-line: `af 20.000 sider · X % af målet` — 17px `#93A0C9` (one decimal, Danish comma).
-- Three chips (radius 999, 13.5px, weight 700, padding 7px 14px):
-  - Pace: ahead → `N sider foran planen` (bg `rgba(92,224,138,.13)`, text `#7DE8A4`, border `rgba(92,224,138,.35)`); behind → `N sider efter planen` (bg `rgba(255,201,77,.12)`, text `#FFD97A`, border `rgba(255,201,77,.35)`).
-  - `Dag N af 365` and `≈ N sider om dagen herfra` — neutral (bg `rgba(255,255,255,.06)`, text `#93A0C9`, border `rgba(255,255,255,.12)`).
-- Empty state (0 books): `Endnu ingen bøger i loggen — tast den første og send raketten afsted.` 15px `#B9C3E6`.
-
-**Rocket track** (relative, height 216px, margin-top 40px). Track coordinate system: usable span runs from 70px (left) to 86px from the right edge; position = `calc(70px + (100% - 156px) * progress)`.
-- Dashed baseline at top 106px: `repeating-linear-gradient(90deg, rgba(255,255,255,.22) 0 10px, transparent 10px 24px)`, 3px tall, animated `background-position-x` −24px per 1.7s (marching dashes).
-- Progress fill on top of it: 5px, radius 4, `linear-gradient(90deg, rgba(255,107,53,.15), #FF6B35)`, glow `0 0 14px rgba(255,107,53,.55)`, width `calc((100% - 156px) * progress)`, `transition: width 1.2s cubic-bezier(.22,1,.36,1)`.
-- Start planet (left 28px): 52px circle `radial-gradient(circle at 35% 30%, #7DE8A4, #2E9E6B 55%, #1C5E45)`; label "Start / 1. aug 2026" 12px `#93A0C9`.
-- Milestone markers at 25/50/75%: 16px dot; unreached: bg `#141B3C`, border 2px `rgba(255,255,255,.25)`; reached: bg/border `#FFC94D` + glow `0 0 12px rgba(255,201,77,.7)`, transition .6s. Labels: page count ("5.000", weight 700, 12.5px `#93A0C9`) and percent ("25 %", 11px `#5B6693`).
-- Goal planet (right 20px): 78px circle `radial-gradient(circle at 35% 30%, #B79CFF, #7C5CFF 55%, #4630A8)` with pulsing glow (`box-shadow` 18px→34px `rgba(124,92,255,.35→.6)`, 3.2s loop) and an elliptical ring (112×28px, border 3px `rgba(255,255,255,.28)`, rotate −16°). Flag on top: 3×26px white pole + orange triangle (clip-path `polygon(0 0,100% 50%,0 100%)`, 24×15px).
-- Prize label under planet: "PRÆMIEN" (11px, uppercase, letter-spacing .1em, `#93A0C9`), then a dashed pill button showing the saved prize or `Vælg præmien` (Fredoka 500 14px, text `#FFC94D`, border 1px dashed `rgba(255,255,255,.28)`; hover border `#FFC94D`). Click → swaps to an inline text input (see Interactions).
-- **Rocket** at `left: track(progress)` (top 68px, margin-left −14px, z-5, `transition: left 1.2s cubic-bezier(.22,1,.36,1)`), bobbing ±4–5px (3.4s ease-in-out loop). SVG 110×76 (see Assets) with flickering flame: flame group scales X 1→0.5 / Y 1→0.72 every .26s, transform-origin at nozzle (16,38). Drop-shadow `0 8px 18px rgba(255,107,53,.35)`.
-- Flyer toast on add: `+N sider` appears above the rocket (Fredoka 600 19px `#FFC94D`), floats up 56–68px while fading over 1.7s, then unmounts (1.8s timeout).
-- Under track, centered: `N sider tilbage til præmien` (or `Målet er nået — præmien er jeres!`) 14.5px `#93A0C9`.
-
-**Person cards** — grid `repeat(4, minmax(0,1fr))`, gap 16, margin-top 44. Card: bg `rgba(255,255,255,.045)`, border 1px `rgba(255,255,255,.09)`, radius 20, padding 18.
-- Avatar 44px circle in member color, initial letter (Fredoka 600 20px, text `#0B1026`).
-- Name Fredoka 600 18px; below `N bøger` 13px `#93A0C9` (singular "bog").
-- Pages: Fredoka 600 25px + `/ 5.000 sider` (13px `#93A0C9`).
-- Progress bar: 8px track `rgba(255,255,255,.08)` radius 999; fill in member color, glow `0 0 10px {color}66`, width = pages/5000 capped 100%, transition 1.2s.
-- Badge row (6 items, 30×30, radius 9, 15px emoji): earned → bg `rgba(255,255,255,.1)`, border `rgba(255,255,255,.22)`, full color; unearned → opacity .28, grayscale, bg `rgba(255,255,255,.03)`. Tooltip via `title`. Badges: 🚀 Første bog (≥1 book) · 📚 5 bøger · 🌙 1.000 sider · ⭐ 2.500 sider · 🐘 En bog på 300+ sider (any single book ≥300p) · 🏆 Personligt mål nået: 5.000 sider.
-
-**Bottom grid** — `minmax(0,5fr) minmax(0,4fr)`, gap 24, margin-top 44. Same card styling, padding 24.
-
-*Left — "Ny bog læst?" form.* Sub: `Siderne skubber raketten mod præmien.` (14px `#93A0C9`).
-- Section label `HVEM HAR LÆST DEN?` (12px, uppercase, ls .09em, 700, `#93A0C9`).
-- Reader pills: dot (9px, member color) + name; unselected bg `rgba(255,255,255,.05)` border `rgba(255,255,255,.14)`; selected: bg = member color, text/dot `#0B1026`, transition .18s.
-- Inputs (2-col grid, gap 12): Titel (full width) · Forfatter (valgfri) · Sidetal (number, min 1; nested grid `minmax(110px,1fr) minmax(150px,1.2fr)` with date) · Færdig den (date, default today) · emoji row (`Hvad synes du?` — options 🤩 😍 😂 😭 😱 🥱; selected: border/bg orange tint + scale 1.12) · Kommentar (valgfri). Input style: bg `rgba(255,255,255,.06)`, border 1px `rgba(255,255,255,.14)`, radius 12, padding 12px 14px, 15px; focus: border `#FF6B35` + ring `0 0 0 3px rgba(255,107,53,.18)`. Placeholders: "Fx Mumitroldene og den store oversvømmelse", "Tove Jansson", "180", "Den bedste bog i år!". Placeholder color `rgba(234,240,255,.35)`. Dark `color-scheme`.
-- Submit: full-width, `Send siderne afsted`, bg `linear-gradient(135deg,#FF6B35,#FF8E53)`, radius 14, padding 16, Fredoka 600 18px, text `#1B0E06`, shadow `0 6px 22px rgba(255,107,53,.35)`; hover lifts −2px with stronger shadow; disabled (missing title/reader/pages) opacity .35, no shadow. Enter in title/pages/comment submits.
-
-*Right — "Logbog".* Header row with count `N bøger · N sider` (13px `#93A0C9`). List (max-height 560, scroll) sorted by date desc. Row (hover bg `rgba(255,255,255,.05)`, radius 14, padding 12px 10px): emoji 24px · title 700 15.5px + `· Forfatter` (`#93A0C9`) · reader chip (pill, bg `{color}22`, text member color, 12px 700) + date `11. aug` (13px `#93A0C9`) · optional italic comment in quotes (13.5px `#B9C3E6`) · right column `+N` pages (Fredoka 600 `#FFC94D`) over a ✕ delete button (`#5B6693`, hover `#FF8A5C`; native confirm `Slet "Titel"?`). Empty state: `Her lander bøgerne, når I taster dem ind. Den første venter på jer.`
-
-### 2. Statistik view
-Same header; 2-col grid (gap 24), third card spans full width.
-- **Sider pr. person**: horizontal bars — name (64px, 700), 14px track `rgba(255,255,255,.08)` radius 999, fill = member color + glow, width relative to max person; value right-aligned (Fredoka 600 15px).
-- **Nøgletal** rows (label `#93A0C9` left, bold value right, divider `rgba(255,255,255,.07)`): Bøger i alt · Sider i alt · Snit pr. bog · Tykkeste bog ("Titel · N sider") · Flittigste læser ("Navn · N sider"); "—" when empty.
-- **Sider pr. måned**: 12 columns Aug…Jul (labels 12px `#93A0C9`), bars max-width 46px, height ∝ pages (max 130px, min 8px; 3px `rgba(255,255,255,.08)` stub when 0), fill `linear-gradient(180deg,#FF8E53,#FF6B35)`, radius 6 6 3 3, value above in `#FFC94D` 11.5px 700, height transition .8s.
-
-### 3. Goal overlay (100%)
-Fixed, z-80, bg `rgba(4,6,18,.82)` + `backdrop-filter: blur(6px)`; click outside closes. Card: `linear-gradient(180deg,#141B3C,#0B1026)`, border `rgba(255,255,255,.15)`, radius 28, padding 52px 64px, max-width 520, pop-in `scale(.75)→1` .5s `cubic-bezier(.22,1,.36,1)`. Content: 🎉 60px · `MÅLET ER NÅET!` Fredoka 700 42px · `20.000 sider læst som familie. Vildt godt gået, Marie, Jacob, Alfred og Hugo.` · label `PRÆMIEN ER JERES` · prize (Fredoka 600 27px `#FFC94D`) · button `Fejr videre` (orange gradient as submit).
-
-## Interactions & Behavior
-- **Add book** (valid = non-empty title + reader + pages ≥ 1): append entry, persist, clear form (emoji resets 🤩, date resets today). Counter counts up old→new over 1300ms ease-out-cubic; rocket/fill/bars transition 1.2s `cubic-bezier(.22,1,.36,1)`; flyer toast; "whoosh" sound; after 900ms a confetti burst (~60 particles) at the rocket's new position.
-- **Milestones**: crossing 25/50/75/100% of 20,000 (first time only — persist celebrated list): bigger burst (~220), fanfare arpeggio (C5 E5 G5 C6 triangle notes, 120ms apart). At 100%: goal overlay + ~320-particle storm + extended fanfare (adds E6).
-- **Confetti**: canvas particles; colors `#FF6B35 #FFC94D #FF7AC3 #6FB4FF #5CE08A #FFFFFF`; radial velocity 3–10, upward bias, gravity .22, slight rotation, alpha fade ~1.2–2s; rAF loop only while particles alive; scale by devicePixelRatio.
-- **Sounds**: Web Audio oscillators, no assets. Whoosh = sine 160→900Hz .5s + triangle 90→500Hz, exp gain envelope ~.15 peak. Mute toggle persisted; audio context resumed on first gesture.
-- **Prize edit**: dashed pill → inline input (autofocus, placeholder "Fx en tur i Tivoli"); Enter or blur saves + persists; shown in goal overlay.
-- **Delete book**: confirm dialog; totals/bars/counter animate down.
-- **Pace math**: `expected = 20000 × clamp((now − 2026-08-01)/(2027-08-01 − 2026-08-01), 0, 1)`; diff rounded → foran/efter chip. `Dag N af 365` (clamped 1–365). Daily need = `ceil((20000 − total)/daysLeft)`.
-- **Load**: counter counts 0→total; fill/rocket animate from 0 via CSS transition on first data render.
-
-## State Management
-Client-only. localStorage key `familielaeseraket-2026`:
-```json
-{
-  "books": [{ "id": 1723372800000, "t": "Titel", "a": "Forfatter", "p": 180,
-              "r": "marie|jacob|alfred|hugo", "e": "🤩", "c": "kommentar", "d": "2026-08-11" }],
-  "prize": "string",
-  "celebrated": [25, 50],
-  "muted": false
-}
 ```
-Ephemeral UI state: view (home/stats), form fields, animated display total, prize-edit flag/draft, flyer toast, overlay flag. All aggregates (per-person totals, badges, pace, monthly buckets) derived from `books`. Guard JSON.parse; never wipe the key.
+state = { books, shelf, profiles, prize, prizeUpdatedAt, celebrated, muted }
+```
 
-## Design Tokens
-- **Colors**: bg gradient `#070B1E → #0B1026 → #1B2450`; ink `#EAF0FF`; muted `#93A0C9`; faint `#5B6693`; soft `#B9C3E6`; accent `#FF6B35` (gradient partner `#FF8E53`, dark text-on-accent `#1B0E06`); highlight `#FFC94D`; success `#7DE8A4`; card bg `rgba(255,255,255,.045)`; card border `rgba(255,255,255,.09)`; goal planet `#B79CFF/#7C5CFF/#4630A8`; start planet `#7DE8A4/#2E9E6B/#1C5E45`. Members: Marie `#FF7AC3`, Jacob `#6FB4FF`, Alfred `#FFC94D`, Hugo `#5CE08A`. Links `#FF8A5C` (hover `#FFB08A`).
-- **Type**: Fredoka (400–700) for headings/numbers/buttons; Atkinson Hyperlegible (400/700 + italic) for body. Scale: 88 / 42 / 27 / 25 / 21–20 / 18 / 15–17 body / 13–14 meta / 11–12 labels.
-- **Spacing**: section gaps 36–44; card padding 18–24; grid gaps 12–24; chip padding 7×14.
-- **Radius**: cards 20, inputs 12, buttons 14, pills/bars 999, overlay 28.
-- **Motion**: primary easing `cubic-bezier(.22,1,.36,1)`; progress moves 1.2s; count-up 1.3s; bob 3.4s; flame .26s; twinkle 2–5s; dashes 1.7s; pop-in .5s.
-- **Configurable**: familyGoal 20000, personGoal 5000, showBadges — keep as constants/settings.
+| Post | Felter |
+| --- | --- |
+| Læst bog (`books`) | `id`, `title`, `author`, `pages`, `reader`, `emoji`, `comment`, `date`, `createdAt`, `updatedAt`, `deletedAt` |
+| Hyldebog (`shelf`) | `id`, `reader`, `status` (`reading`/`wish`), `title`, `author`, `pages` (0 = ukendt), `progress`, `note`, `createdAt`, `updatedAt`, `startedAt`, `finishedAt`, `deletedAt` |
+| Profil (`profiles[læser]`) | `avatar`, `updatedAt` |
 
-## Assets
-- Google Fonts: Fredoka, Atkinson Hyperlegible (linked, no files).
-- Rocket: inline SVG (110×76) built in-file — hull path with `linearGradient` white→`#C2CDEE`, orange nose cone + swept fins (gradient `#FF8E53→#E8531C`), nozzle `#8E9BC4`, porthole (`#8E9BC4` ring, `#5FA8E8` glass, highlight dot), orange stripe, two-layer flame (`#FFC94D` outer / `#FF6B35` inner + glow ellipse). Copy paths verbatim from the HTML.
-- Planets/flag/stars: pure CSS. Emoji glyphs are content (reactions, badges, 🔊/🎉) — system emoji font.
-- No raster images.
+`celebrated` og `muted` hører til den enkelte enhed og synkroniseres ikke.
 
-## Files
-- `Familiens Læseraket.dc.html` — the complete prototype (markup, styles, logic, SVG). Single source of truth.
+Alle ændringer er **idempotente operationer** med deres eget UUID: `upsert` (en læst bog), `shelf` (en hyldebog), `profile` (en læsers figur) og `settings` (præmien). Sammenfletningen er "nyeste `updatedAt` vinder" pr. post — hele posten: retter to enheder den samme bog, mens ingen af dem har net, vinder den seneste rettelse også de felter, den anden enhed rettede. Når en hyldebog læses færdig, bliver den til en læst bog **med samme id** — gør to enheder det samtidig, bliver det stadig kun til én bog, og siderne tælles én gang.
 
-## Arkitektur (version 2)
+Reglerne for, hvad der er en gyldig post, findes ét sted (`src/state.js`) og bruges af både browser og server.
 
-Appen er en installérbar PWA. Appskallen caches af `sw.js`, mens bogdata gemmes lokalt og synkroniseres som idempotente operationer. Hver bog har UUID, `createdAt`, `updatedAt` og et valgfrit `deletedAt`. Sletning er derfor en gendannelig tombstone, ikke fysisk datatab.
+### Synkronisering
 
-En lokal outbox uploades **før** serverens kopi hentes. Serveren gemmer hver operation under sin egen UUID-nøgle og laver et dateret snapshot; samtidige oprettelser overskriver dermed ikke hinanden. Ved sammenfletning vinder den nyeste `updatedAt` for samme bog-ID. Synkroniseringslinjen viser antal ventende ændringer og tidspunktet for seneste synkronisering.
+`src/store.js` er den eneste ejer af appens tilstand. En ændring gemmes lokalt, lægges i udbakken og sendes til `/api/operations`; derefter hentes familiens samlede tilstand fra `/api/state` og flettes ind. Kun én synkronisering kører ad gangen, og ændringer, der kommer til undervejs, kommer med i næste runde.
 
-Serveren accepterer kun validerede operationer (UUID'er, kendt læser og emoji, gyldige datoer, begrænsede tekstfelter og rimelige heltal) og afviser requests over 16 KiB. Brugerdata vises med DOM-noder og `textContent`; Netlify tilføjer desuden en restriktiv Content Security Policy.
+Serveren (`netlify/lib/handlers.mjs`) gemmer hver operation under sin egen nøgle (`operations/<id>`) plus en dateret kopi (`snapshots/<dato>/<id>`) og bygger tilstanden ved at folde alle operationer sammen. Den afviser alt, der ikke består valideringen, og requests over 16 KiB. Nye ændringer skal desuden have en versionsdato, som en rigtig enhed kan have skrevet (ISO-format, før år 2100): ellers kunne én forkert post vinde over alle senere rettelser af den samme bog. Det, der allerede ligger i lageret, læses lige så tålmodigt som før.
 
-Logbogen understøtter redigering, detaljer, søgning, filtre, sortering, månedsgruppering, papirkurv/gendannelse samt JSON- og CSV-eksport og valideret JSON-import med forhåndsvisning. Faner, dialoger, statusbeskeder og mobile trykflader er tastatur- og skærmlæservenlige.
+For at svaret ikke bliver langsommere, efterhånden som bogmærker giver mange små operationer, gemmer serveren desuden en samlet kopi af operationerne i én post (`packs/operations-v1`, se `netlify/lib/pack.mjs`). Listen over `operations/` er stadig sandheden: en kopi bruges kun, når dens etag passer med den listede post, og alt andet læses enkeltvis som før. Svaret er byte for byte det samme med og uden kopien. Headeren `x-operations-packed` på `/api/state` fortæller, hvor mange operationer der kom fra kopien (fx `31/31`).
+
+Data fra den allerførste udgave (localStorage-nøglen `familielaeseraket-2026` og blob-store'en `familie-laeseraket`) migreres af `src/legacy.js` — skrivebeskyttet og med stabile id'er, så den samme bog aldrig bliver til en dublet.
+
+### Brugerflade
+
+| Fil | Ansvar |
+| --- | --- |
+| `index.html` | appens skal: topbjælke, faner og fire tomme visninger |
+| `src/ui/main.js` | opstart: binder butikken sammen med visningerne, fordeler ændringer, synkroniserer |
+| `src/ui/actions.js` | **alle** ændringer af data — ingen visning bygger selv operationer |
+| `src/derive.js` | alle afledte tal: totaler, rang, medaljer, tempo, måneder, nye bedrifter |
+| `src/ui/home*.js`, `shelf*.js`, `stats*.js`, `admin*.js` | de fire visninger; hentes først, når de skal bruges |
+| `src/ui/celebrate*.js` | fejringernes drejebog, kø og udseende |
+| `src/ui/journey.js` | rumrejsens vært: vælger 3D eller 2D-bane og har samme grænseflade til begge |
+| `src/scene/` | 3D-scenen (three.js): raket, planeter, rute, stjerner, flyvetur og effekter |
+| `src/ui/kit.js` + `css/kit.css` | designsystemet: knapper, kort, bøger i 3D, medaljer, ark |
+| `css/` | ét stilark pr. område |
+
+En visning er en funktion `mountX(root, ctx)`, der returnerer `{ update(state, change), show(param), hide() }`. Den får aldrig lov at regne selv: tal kommer fra `derive.js`, og ændringer går gennem `ctx.actions`.
+
+### Uden net
+
+`sw.js` gemmer hele appens skal på enheden — også de visninger og den 3D-scene, der ellers først hentes ved behov — og svarer altid fra sin egen cache. Appen åbner derfor med det samme, også når nettet mangler eller hænger, og en indlæsning blander aldrig filer fra to udgaver. Nettet bruges kun til data (`/api/`) og til at hente næste udgave i baggrunden (se "Sådan når en ny udgave frem til en enhed").
+
+Cachen bruges kun, når den er hel: et segl skrives som det sidste, når alle filer ligger der. Har browseren ryddet cachen (det gør især iPhone og iPad, når pladsen bliver trang), hentes appen fra nettet, mens cachen fyldes op igen i baggrunden — efter de samme regler som en installation.
+
+Forsiden henter ingen filer på forhånd (`<link rel="modulepreload">` og lignende): Safari genbruger forhåndshentede moduler efter en genindlæsning, så en side kunne komme til at køre filer fra to udgaver. `npm run check` fejler, hvis nogen sætter sådan et link ind.
+
+| Fil | Ansvar |
+| --- | --- |
+| `sw.js` | henter en udgave alt eller intet, svarer fra udgavens hele cache, fylder en ryddet cache op igen, tager over, når siden siger til |
+| `src/ui/update.js` | kigger efter nye udgaver, prøver en fejlet installation igen og lader en ny udgave tage over, når ingen er midt i noget |
+| `src/boot.js` | "Raketten kunne ikke starte" med "Prøv igen", hvis appen ikke kommer op |
+| `scripts/shell.mjs` | listen over skallens filer og fingeraftrykket, som build og udviklingsserver stempler med |
+
+Listen over filer (`SHELL` i `sw.js`) holdes ved lige af et script:
+
+```bash
+node scripts/shell.mjs
+```
+
+```bash
+node scripts/shell.mjs --write
+```
+
+Det første tjekker, om listen passer; det andet skriver den rigtige liste ind i `sw.js`. `test/shell.test.js` fejler, hvis listen ikke passer, eller hvis byggescriptet glemmer en mappe.
+
+Udviklingsserveren stempler filerne på samme måde, mens den kører: gemmer man en fil, er det en ny udgave. Den svarer som værten — samme filtyper og samme caching (`must-revalidate` med ETag) som Netlify — og har nogle hjælpeadresser til at efterligne dårligt net og nye udgaver (`/__dev/fail`, `/__dev/delay`, `/__dev/release`, `/__dev/answer`, `/__dev/heal` — se toppen af `scripts/dev-server.mjs`); browser-scenarierne bruger dem. I opdaterings-scenarierne fortæller hvert modul, hvilken udgave det kom fra, så en side, der blander to udgaver, bliver opdaget.
+
+### To regler, der skal holdes i hævd
+
+Sidens Content Security Policy (i `netlify.toml`) tillader kun indhold fra siden selv:
+
+- **Ingen inline-styles og ingen inline-scripts.** `style="…"` i HTML bliver afvist af browseren. Alt, der placeres eller farves fra JavaScript, sættes gennem CSSOM — hjælperen `el()` i `src/ui/dom.js` gør det automatisk for `style` og `vars`.
+- **Alt er selvhostet.** Skrifterne (Fredoka og Atkinson Hyperlegible, begge OFL 1.1) ligger i `fonts/`, og three.js ligger i `vendor/three/` (MIT-licens). Et link til et CDN vil blive afvist.
+
+Brugerdata vises altid med DOM-noder og `textContent`, aldrig som HTML.
+
+### Mapper
+
+```
+index.html, sw.js, manifest.webmanifest   appens skal
+css/            stilark
+src/            datamodel, synkronisering og afledte tal
+src/ui/         brugerfladen
+src/scene/      3D-scenen
+vendor/three/   three.js (uændret, minificeret)
+fonts/, icons/  skrifter og ikon
+netlify/        funktionerne bag /api/state og /api/operations
+scripts/        build, syntakstjek, udviklingsserver, skal-liste
+dev/            udviklingssider (kommer ikke med i dist/)
+test/, e2e/     enhedstest og browser-scenarier
+fixtures/       testdata og frosne kopier af den forrige udgave
+```
+
+## Historik
+
+`Familiens Læseraket.dc.html` er den oprindelige designprototype, som den første udgave blev bygget efter. Den bruges ikke af appen, men ligger her som reference. Den oprindelige overdragelsesbeskrivelse til prototypen stod tidligere i denne fil og kan findes i git-historikken.

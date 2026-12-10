@@ -1,0 +1,254 @@
+/* Rumrejsen: lærredet er gennemsigtigt og toner ud mod kanterne,
+   så scenen ligner et vindue direkte ud i rummet. */
+.scene-host {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scene-host--hover {
+  cursor: pointer;
+}
+
+.scene-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.scene-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y;
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0, #000 7%, #000 93%, transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 11%, #000 89%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent 0, #000 7%, #000 93%, transparent 100%),
+    linear-gradient(180deg, transparent 0, #000 11%, #000 89%, transparent 100%);
+  mask-composite: intersect;
+}
+
+.scene-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.scene-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 10px 4px;
+  border-radius: 999px;
+  background: rgba(11, 16, 38, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #EAF0FF;
+  white-space: nowrap;
+  text-align: center;
+  line-height: 1.1;
+  will-change: translate;
+  transition: opacity 0.35s ease, border-color 0.6s ease, background-color 0.6s ease;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.scene-label.is-hidden {
+  opacity: 0;
+}
+
+.scene-host--static .scene-label {
+  transition: none;
+}
+
+.scene-label__title {
+  font: 600 13px/1.1 'Fredoka', system-ui, sans-serif;
+  letter-spacing: 0.01em;
+}
+
+.scene-label__sub {
+  font: 700 11.5px/1.1 'Atkinson Hyperlegible', system-ui, sans-serif;
+  color: #93A0C9;
+}
+
+/* Raketten som knap for tastaturet: usynlig og uden for fingrenes vej, indtil den får fokus.
+   Så står en guldring om raketten (JS flytter og skalerer den). */
+.scene-rocket-button {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.scene-rocket-button:focus-visible {
+  opacity: 1;
+  outline: 3px solid #FFC94D;
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+/* Flyveturen hilser et stoppested: labelen hopper op og lyser kort i guld.
+   Den egenskab, der animeres, er scale, så JS' placering (transform) ikke røres. */
+.scene-label.is-pulse {
+  animation: scene-label-pulse 0.9s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+@keyframes scene-label-pulse {
+  0% {
+    scale: 1;
+  }
+  30% {
+    scale: 1.32;
+    box-shadow: 0 0 0 3px rgba(255, 201, 77, 0.55), 0 0 22px rgba(255, 201, 77, 0.6);
+  }
+  100% {
+    scale: 1;
+    box-shadow: 0 0 0 0 rgba(255, 201, 77, 0);
+  }
+}
+
+.scene-label--mark {
+  color: #C3CCEB;
+}
+
+.scene-label--mark.is-reached {
+  color: #FFC94D;
+  border-color: rgba(255, 201, 77, 0.45);
+  background: rgba(40, 30, 12, 0.6);
+}
+
+.scene-label--mark.is-reached .scene-label__sub {
+  color: #FFE29A;
+}
+
+.scene-label--start .scene-label__title {
+  color: #7DE8A4;
+}
+
+.scene-label--goal {
+  padding: 4px 13px 5px;
+  border-color: rgba(183, 156, 255, 0.45);
+  background: rgba(40, 26, 90, 0.6);
+}
+
+.scene-label--goal .scene-label__title {
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #D9CCFF;
+}
+
+/* Billedtekst over raketten, fx "+287 sider". JS placerer den; CSS står for at poppe, stige og falme. */
+.scene-say {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.scene-say__text {
+  display: block;
+  font: 600 22px/1.1 'Fredoka', system-ui, sans-serif;
+  letter-spacing: 0.01em;
+  color: #FFC94D;
+  text-shadow:
+    0 2px 0 #3A2306,
+    2px 0 0 #3A2306,
+    -2px 0 0 #3A2306,
+    0 -2px 0 #3A2306,
+    1.5px 1.5px 0 #3A2306,
+    -1.5px 1.5px 0 #3A2306,
+    1.5px -1.5px 0 #3A2306,
+    -1.5px -1.5px 0 #3A2306,
+    0 4px 12px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(255, 170, 40, 0.45);
+  transform-origin: 50% 100%;
+  animation: scene-say 2.2s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.scene-host--static .scene-say__text {
+  animation-name: scene-say-fade;
+}
+
+.scene-say--still .scene-say__text {
+  animation: none;
+}
+
+@keyframes scene-say {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.55);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.14);
+  }
+  22% {
+    transform: translateY(-4px) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-34px) scale(1);
+  }
+}
+
+@keyframes scene-say-fade {
+  0%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .scene-say__text {
+    font-size: 19px;
+  }
+
+  /* Telefonen viser rejsen tæt på: labels må gerne være lidt større end på de brede skærme. */
+  .scene-label__title {
+    font-size: 14px;
+  }
+
+  .scene-label__sub {
+    font-size: 12.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-label {
+    transition: none;
+  }
+
+  .scene-label.is-pulse {
+    animation: none;
+  }
+
+  .scene-say__text {
+    animation-name: scene-say-fade;
+  }
+}

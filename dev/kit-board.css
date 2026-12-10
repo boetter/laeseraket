@@ -1,0 +1,14 @@
+/* Kun til designtavlen (dev/kit.html) — ikke en del af appen. */
+.board { max-width: 1180px; margin: 0 auto; padding: 28px 32px 80px; display: grid; gap: 44px; }
+.board > section > h2 { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 18px; }
+.board .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.board .center { text-align: center; }
+.board .people { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.board .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.board .form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.board .form .full { grid-column: 1 / -1; }
+@media (max-width: 900px) { .board .people { grid-template-columns: 1fr 1fr; } .board .two { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .board { padding: 20px 16px 60px; } .board .people { grid-template-columns: 1fr; } }
+.board .center-row { justify-content: center; margin-top: 16px; }
+.board .gap-top { margin-top: 18px; }
+.board .narrow { max-width: 560px; }

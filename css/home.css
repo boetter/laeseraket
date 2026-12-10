@@ -1,0 +1,120 @@
+/* ==========================================================================
+   Forsiden — kun det, som app.css og kit.css ikke allerede giver.
+   ========================================================================== */
+
+/* mærkat-knappen ("421 sider på vej") skal kunne rammes med en finger */
+.home-chip { min-height: 44px; font: inherit; font-weight: 700; font-size: 13.5px; }
+@media (hover: hover) { .home-chip:hover { filter: brightness(1.15); } }
+
+/* præmien kan være lang: den kortes af med … i stedet for at skubbe knapperne ud over kanten */
+.home-prize__text { display: inline-block; min-width: 0; max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--gold-2); }
+
+/* personkort: navn og rang må aldrig skubbe hjelmen ud af kortet */
+.home-person__who { min-width: 0; }
+.person .medals { flex-wrap: wrap; }
+
+/* "Læg bogen på din boghylde" er en tekstknap, men fingeren skal stadig kunne ramme den */
+.home-add__later { min-height: 44px; }
+
+/* "Send siderne afsted", så længe noget mangler: den samme knap, bare rolig og flad — ingen glød og
+   ingen løftet kant. Den kan stadig trykkes (så siger en linje, hvad der mangler), og barnet skal
+   kunne læse den: teksten dæmpes ikke, kun knappen (over 4,5:1). Klar til at sende er den lyse,
+   løftede knap, og den hopper én gang, når den bliver klar. */
+.add__submit[aria-disabled="true"] {
+  --btn-ink: #FFE3D6;
+  background: linear-gradient(180deg, #74493A, #66402F);
+  box-shadow: inset 0 0 0 2px rgba(255, 142, 83, .35);
+}
+.add__submit[aria-disabled="true"]:active { transform: none; box-shadow: inset 0 0 0 2px rgba(255, 142, 83, .35); }
+@media (hover: hover) { .add__submit[aria-disabled="true"]:hover { filter: none; } }
+.add__submit[aria-disabled="false"] { animation: add-ready .5s var(--spring); }
+@keyframes add-ready { 45% { transform: scale(1.04); } }
+
+/* Linjen, der siger, hvad der mangler, står lige under det, den taler om, med en lille pil op mod
+   det. Ingen rød: det er en hjælpende hånd, ikke en fejl. */
+.add__missing {
+  position: relative; grid-column: 1 / -1; margin: 4px 0 0; padding: 10px 14px; border-radius: 12px;
+  font-weight: 700; text-align: center; color: var(--ink);
+  background: #442E4B; box-shadow: inset 0 0 0 2px var(--accent);
+}
+.add__missing::before {
+  content: ''; position: absolute; top: -6px; left: 24px; width: 12px; height: 12px;
+  background: #442E4B; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent);
+  border-top-left-radius: 3px; transform: rotate(45deg);
+}
+.add .pick + .add__missing { margin-top: 18px; }
+/* Det, linjen taler om (læser-knapperne eller et felt), får en venlig ring i accentfarven, til
+   barnet har gjort det. Ringen pulser blidt én gang; med reduceret bevægelse står den bare. */
+.add__ask { border-radius: 16px; outline: 3px solid var(--accent); outline-offset: 6px; animation: add-ask 1.2s var(--ease); }
+@keyframes add-ask {
+  from { box-shadow: 0 0 0 6px rgba(255, 107, 53, .55); }
+  to { box-shadow: 0 0 0 20px rgba(255, 107, 53, 0); }
+}
+
+/* logbogen: lange titler og ord brydes i stedet for at sprænge rækken */
+.home-entry__text { display: block; min-width: 0; }
+.home-entry__text > span { display: block; }
+.log .entry__title, .log .entry__comment { overflow-wrap: anywhere; }
+.log .entry__meta { display: flex; }
+.home-log__more { margin-top: 12px; }
+
+/* en bog, der lige er landet, lyser op i læserens farve */
+.home-entry--new { animation: home-landed 2.4s var(--ease) both; }
+@keyframes home-landed {
+  0% { background: rgba(var(--c-rgb), .34); background: color-mix(in srgb, var(--c) 34%, transparent); box-shadow: inset 0 0 0 2px var(--c); transform: scale(.97); }
+  18% { transform: scale(1.01); }
+  100% { background: transparent; box-shadow: inset 0 0 0 2px transparent; transform: none; }
+}
+
+/* mærkat-rækken på telefonen: fade ud ved den kant, hvor der er flere mærkater (home-hero.js) */
+.hero__chips { --fade-start: 0px; --fade-end: 0px; }
+.hero__chips--more-start { --fade-start: 40px; }
+.hero__chips--more-end { --fade-end: 40px; }
+.hero__chips--more-start, .hero__chips--more-end {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+}
+
+/* "Flyv med" under flyveturen: slået fra, men fokus bliver siddende (home.js) */
+.journey__ride[aria-disabled="true"] { opacity: .6; cursor: default; }
+.journey__ride[aria-disabled="true"]:active { transform: none; }
+
+/* ---------- telefon: personkortene i lommeformat ----------
+   Fire kort under hinanden: hvert kort holdes lavt, så "Ny bog læst?" ikke ligger langt nede. */
+@media (max-width: 560px) {
+  .person { gap: 9px; padding: 14px 16px 16px; }
+  .person .avatar { width: 52px; height: 52px; font-size: 25px; }
+  .person__top { gap: 12px; }
+  .person__pages { font-size: 27px; }
+  .person__now { gap: 10px; min-height: 0; padding: 7px 10px; border-radius: 12px; }
+  .person__now .cover { --w: 26px; --h: 36px; }
+  .person__now-text { font-size: 12px; }
+  .person__now-text b { font-size: 14px; }
+  .person__now .tube { margin-top: 5px; }
+  /* alle tolv mønter på én række — de opnåede først, så samlingen fylder op fra venstre */
+  .person .medals { display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 2px; }
+  .person .medal { flex: 0 1 26px; width: 26px; font-size: 13px; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .45), inset 0 -3px 4px rgba(0, 0, 0, .22), 0 2px 0 var(--m4); }
+  .person .medal--locked { order: 1; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .1), 0 2px 0 var(--m4); }
+}
+
+/* ---------- telefon: "Ny bog læst?" ----------
+   Læser-pillerne som en pæn 2 × 2-plade i stedet for fire knapper i ujævne rækker. */
+@media (max-width: 560px) {
+  .add .pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* På de smalleste telefoner (360 px) skal alle seks reaktioner stadig stå på én række. */
+@media (max-width: 380px) {
+  .add .reactions { gap: 5px; }
+  .add .reaction { width: 44px; height: 44px; font-size: 22px; }
+}
+
+/* Pladsholderen i index.html, til forsidens moduler er hentet: tællerens og rumrejsens form, stille
+   og uden tekst, så sidefoden ikke svæver midt på skærmen imens. Forsiden fjerner den selv. */
+.home-wait { display: grid; justify-items: center; align-content: start; gap: 14px; min-height: 100vh; padding-top: 22px; }
+.home-wait > span { display: block; border-radius: 18px; background: rgba(255, 255, 255, .05); }
+.home-wait__counter { width: min(340px, 72%); height: clamp(68px, 12vw, 124px); border-radius: 26px; }
+.home-wait__line { width: min(300px, 62%); height: 16px; }
+.home-wait__stage { justify-self: stretch; height: clamp(280px, 33vw, 430px); margin-top: 26px; border-radius: var(--r-l); background: radial-gradient(60% 70% at 50% 50%, rgba(124, 92, 255, .1), transparent 70%), rgba(255, 255, 255, .03); }
+@media (max-width: 720px) {
+  .home-wait__stage { height: clamp(250px, 74vw, 320px); }
+}

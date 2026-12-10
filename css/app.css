@@ -1,0 +1,230 @@
+/* ==========================================================================
+   Familiens Læseraket — sidens opbygning: skal, forside, boghylder.
+   Byggeklodserne (knapper, kort, bøger, medaljer …) bor i kit.css.
+   ========================================================================== */
+
+/* ---------- skal ---------- */
+.stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+.star { position: absolute; border-radius: 50%; background: #fff; animation: twinkle var(--duration, 3s) ease-in-out var(--delay, 0s) infinite; }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 90; }
+
+.app { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 22px 28px 72px; }
+/* viewport-fit=cover: på en iPhone på tværs ligger kanten ellers under kameraets hak. max() lader
+   alt være som før på skærme uden hak. */
+.app {
+  padding-top: max(22px, env(safe-area-inset-top, 0px));
+  padding-right: max(28px, env(safe-area-inset-right, 0px));
+  padding-left: max(28px, env(safe-area-inset-left, 0px));
+}
+.topbar__right { display: flex; align-items: center; gap: 12px; }
+.statusline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 32px; margin-top: 14px; }
+.view { animation: view-in .35s var(--ease); }
+@keyframes view-in { from { opacity: 0; transform: translateY(10px); } }
+.footer { margin-top: 56px; text-align: center; font-size: 12.5px; color: var(--faint); }
+.section-title { margin: 34px 0 14px; font: 600 23px/1.15 var(--display); }
+.section-title small { margin-left: 8px; font: 400 14px/1 var(--body); color: var(--muted); }
+
+/* beskeder ("bogen er tilføjet", "fortryd sletning") følger med skærmen i stedet for at stå øverst på siden */
+.notice {
+  position: fixed; left: 50%; bottom: 26px; z-index: 70; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 14px;
+  width: max-content; max-width: min(560px, calc(100vw - 24px)); padding: 12px 20px; border-radius: 20px;
+  font: 500 15.5px/1.3 var(--display); color: var(--ink);
+  border: 1px solid rgba(255, 255, 255, .22);
+  background: linear-gradient(180deg, #303C80, #1B2450);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 5px 0 var(--edge), 0 22px 44px rgba(0, 0, 0, .55);
+  animation: toast-in .45s var(--spring) both;
+}
+.notice:empty { display: none; }
+/* "Fortryd" skal et barn kunne ramme med tommelfingeren, før beskeden forsvinder */
+.notice .btn { min-height: 44px; }
+
+/* ---------- forside: tæller ---------- */
+.hero { padding-top: 26px; text-align: center; }
+.hero__sub { margin-top: 8px; font-size: 17px; color: var(--muted); }
+.hero__chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 16px; }
+.hero__chips button.chip { cursor: pointer; }
+.hero__empty { margin-top: 14px; color: var(--muted); }
+
+/* ---------- forside: rumrejsen ---------- */
+.journey { position: relative; margin-top: 2px; }
+/* scenen går helt ud til skærmkanten, så den ligner et vindue ud i rummet og ikke et billede i en ramme */
+.journey__stage { position: relative; height: clamp(280px, 33vw, 430px); margin: 0 -28px; }
+.journey__bar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; margin-top: 2px; }
+.journey__remaining { font: 500 20px/1.25 var(--display); color: var(--ink-soft); }
+.journey__remaining b { color: var(--gold); font-weight: 600; }
+.journey__actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.prize { max-width: min(320px, 100%); }
+/* rejsekortet (src/ui/journey.js) står lige under scenen; det vises kun, når scenen er smal */
+.journey__map { position: relative; margin: 2px 0 12px; }
+
+/* ---------- forside: familien ---------- */
+.people { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 34px; }
+.person { border: 1px solid rgba(var(--c-rgb), .45); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); font: inherit; }
+
+/* ---------- forside: ny bog + logbog ---------- */
+.deck { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; margin-top: 34px; align-items: start; }
+.card__title { font: 600 24px/1.15 var(--display); }
+.card__hint { margin-top: 4px; color: var(--muted); }
+.add__who { margin: 20px 0 10px; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 18px; }
+.form-grid .full { grid-column: 1 / -1; }
+.form-grid .eyebrow { margin-bottom: 10px; }
+.add__submit { margin-top: 22px; }
+.add__later { margin-top: 14px; text-align: center; font-size: 14px; color: var(--muted); }
+.linklike { padding: 0; border: 0; background: none; color: var(--gold); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* "Er det en af dem her?" — bøger fra læserens hylde, så man slipper for at taste */
+.add__shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding: 12px; border-radius: 16px; background: rgba(4, 7, 22, .4); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .5); }
+.add__shelf-label { width: 100%; font: 700 12px/1 var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.shelf-chip {
+  display: inline-flex; align-items: center; gap: 9px; max-width: 100%; padding: 5px 13px 5px 7px; border-radius: 13px;
+  font: 600 14.5px/1.15 var(--display); color: var(--ink); text-align: left;
+  border: 1.5px solid rgba(var(--c-rgb), .45);
+  border: 1.5px solid color-mix(in srgb, var(--c) 45%, transparent);
+  background: rgba(var(--c-rgb), .13);
+  background: color-mix(in srgb, var(--c) 13%, transparent);
+  transition: transform .12s var(--spring), background .15s;
+}
+.shelf-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-chip .cover { margin: 0 4px 0 0; --w: 22px; --h: 31px; --d: 3px; }
+.shelf-chip:active { transform: scale(.96); }
+.shelf-chip[aria-pressed="true"] { color: #0B1026; background: var(--c); border-color: var(--c); }
+
+.logbook__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.logbook__count { font-size: 14px; color: var(--muted); }
+.filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.filters .search { grid-column: 1 / -1; }
+.filters .field > span { margin-bottom: 4px; font-size: 12px; }
+/* 16 px som alle andre felter: under det zoomer iPhone og iPad hele siden ind, når et barn trykker */
+.filters .field input, .filters .field select { min-height: 42px; padding: 8px 12px; border-radius: 12px; font-size: 16px; }
+.log { margin: 10px -8px 0; }
+.month-heading { margin: 20px 0 6px 10px; font: 700 12px/1 var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.log .month-heading:first-child { margin-top: 12px; }
+button.entry { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.entry:active { background: rgba(255, 255, 255, .08); }
+.entry__cover { position: relative; padding: 5px 5px 0 0; }
+.entry__cover .cover { margin-top: 0; }
+.log__empty { padding: 26px 12px; text-align: center; color: var(--muted); }
+
+/* ---------- boghylder ---------- */
+.shelf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-top: 24px; }
+.profile { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 330px); gap: 24px; align-items: center; margin-top: 20px; }
+.profile__avatar { position: relative; padding: 0; border: 0; border-radius: 50%; background: none; }
+.profile__avatar::after { /* lille blyant: figuren kan skiftes */
+  content: '✏️'; position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-size: 14px;
+  background: linear-gradient(180deg, var(--space-5), var(--space-4)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 2px 0 #10163A;
+}
+.profile__name { font: 600 32px/1.1 var(--display); }
+.profile__rank { margin-top: 6px; }
+.profile__next { margin: 12px 0 7px; font-size: 14px; color: var(--muted); }
+.profile__next b { color: var(--c); }
+.profile__medals-title { margin-bottom: 10px; }
+.avatar-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; justify-items: center; }
+.avatar-grid button { padding: 0; border: 0; border-radius: 50%; background: none; transition: transform .15s var(--spring); }
+.avatar-grid button[aria-pressed="true"] .avatar { box-shadow: inset 0 0 0 3px #fff, 0 0 0 4px var(--gold), 0 4px 0 rgba(var(--c-rgb), .48), 0 10px 16px rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 3px #fff, 0 0 0 4px var(--gold), 0 4px 0 color-mix(in srgb, var(--c) 48%, black), 0 10px 16px rgba(0, 0, 0, .4); }
+@media (hover: hover) { .avatar-grid button:hover { transform: translateY(-4px) scale(1.08); } }
+
+/* kolonnerne står i shelf.css */
+.reading-list { display: grid; gap: 18px; }
+.reading__note { margin-top: 8px; font-size: 14px; font-style: italic; color: var(--ink-soft); }
+.empty-state { display: grid; justify-items: center; gap: 12px; padding: 34px 22px; text-align: center; color: var(--muted); border: 2px dashed rgba(255, 255, 255, .16); border-radius: var(--r-l); }
+.empty-state__icon { font-size: 44px; line-height: 1; }
+.empty-state b { font: 600 20px/1.2 var(--display); color: var(--ink); }
+/* På en smal telefon (320 px) må knappens tekst gå på to linjer i stedet for at skubbe siden sidelæns */
+.empty-state .btn { max-width: 100%; padding-block: 10px; white-space: normal; }
+@media (max-width: 359px) { .empty-state .btn { line-height: 1.15; } }
+
+.bookcase { margin-top: 30px; padding: 22px 18px 4px; }
+/* "+"-bogen sidst på ønskehylden */
+.cover--add { align-items: center; justify-content: center; color: var(--muted); font: 600 13px/1.2 var(--display); text-align: center; background: rgba(255, 255, 255, .04); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .22); border-radius: 6px; }
+.cover--add::before, .cover--add::after { display: none; }
+.cover--add b { display: block; font-size: 34px; line-height: 1; color: var(--c); }
+
+/* skyder til en bogs "Færdig!"-ark: bogmærke-skyder */
+.bookmark { display: grid; gap: 14px; }
+.bookmark__row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bookmark__value { font: 600 34px/1 var(--display); }
+.bookmark__value small { font: 400 15px/1 var(--body); color: var(--muted); }
+input[type="range"].slider { width: 100%; height: 26px; margin: 0; background: transparent; accent-color: var(--c); cursor: pointer; }
+
+/* ---------- fælles dialoger: bog-detaljer, redigér, præmie ---------- */
+.sheet__error { padding: 10px 14px; border-radius: 12px; font-weight: 700; color: #2A0B05; background: var(--danger); }
+.sheet--form .form-grid { margin-top: 0; }
+.book-detail { display: flex; align-items: center; gap: 22px; }
+.book-detail .cover { flex: none; margin: 0 12px 0 0; }
+.book-detail__text { min-width: 0; }
+.book-detail__reaction { font-size: 44px; line-height: 1; }
+.book-detail__facts { margin-top: 10px; font: 500 17px/1.3 var(--display); color: var(--ink-soft); }
+.book-detail__comment { margin-top: 10px; font-style: italic; color: var(--muted); overflow-wrap: anywhere; }
+
+/* velkomsten efter opgraderingen: tre store nyheder, og beskeden om at alle bøger er fulgt med */
+.sheet--welcome .sheet__title { font-size: 28px; }
+.sheet--welcome .sheet__lead { margin-top: 12px; padding: 12px 16px; border-radius: var(--r-m); font-weight: 700; color: #04210F; background: linear-gradient(180deg, #9BF0BC, var(--good)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 3px 0 #1E7A45; }
+.welcome { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.welcome__item { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: var(--r-m); background: rgba(255, 255, 255, .06); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); animation: welcome-in .5s var(--spring) backwards; }
+.welcome__item:nth-child(2) { animation-delay: .12s; }
+.welcome__item:nth-child(3) { animation-delay: .24s; }
+.welcome__icon { flex: none; font-size: 40px; line-height: 1; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .45)); }
+.welcome__text { display: grid; gap: 2px; min-width: 0; }
+.welcome__text b { font: 600 19px/1.2 var(--display); }
+.welcome__text span { color: var(--ink-soft); }
+@keyframes welcome-in { from { transform: translateY(14px) scale(.94); opacity: 0; } }
+
+/* ---------- mindre skærme ---------- */
+@media (max-width: 1100px) {
+  .people { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile { grid-template-columns: auto minmax(0, 1fr); }
+  .profile__medals { grid-column: 1 / -1; }
+}
+@media (max-width: 1100px) and (min-width: 721px) {
+  /* tablet: scenen får plads til hele vejen i stedet for en smal stribe */
+  .journey__stage { height: clamp(340px, 44vw, 380px); }
+}
+@media (max-width: 900px) {
+  .deck { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  /* plads til bundbjælken med fanerne */
+  .app {
+    padding: 16px 14px calc(112px + env(safe-area-inset-bottom, 0px));
+    padding-top: max(16px, env(safe-area-inset-top, 0px));
+    padding-right: max(14px, env(safe-area-inset-right, 0px));
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+  }
+  .brand h1 { font-size: 23px; }
+  .journey__stage { margin: 0 -14px; height: clamp(250px, 74vw, 320px); }
+  .journey__bar { justify-content: center; text-align: center; }
+  .journey__remaining { width: 100%; }
+  .journey__actions { justify-content: center; }
+  .notice { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .section-title { margin-top: 28px; }
+}
+@media (max-width: 560px) {
+  .people { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 26px; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 18px; }
+  .profile { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+  .profile__body { width: 100%; }
+  .profile__medals { width: 100%; max-width: 330px; }
+  .bookcase { padding: 16px 8px 2px; }
+  .hero { padding-top: 8px; }
+  .hero__sub { margin-top: 4px; font-size: 15.5px; }
+  /* mærkaterne står på én række, der kan skubbes sidelæns (helt ud til skærmkanten) */
+  .hero__chips { flex-wrap: nowrap; justify-content: flex-start; gap: 8px; margin: 12px -14px 0; padding: 2px 14px 6px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 14px; scrollbar-width: none; }
+  .hero__chips::-webkit-scrollbar { display: none; }
+  .hero__chips > * { flex: none; scroll-snap-align: start; }
+  /* centreret, når de kan være der; ellers starter rækken ved kanten */
+  .hero__chips > :first-child { margin-left: auto; }
+  .hero__chips > :last-child { margin-right: auto; }
+  .journey__bar { gap: 12px; }
+  .journey__remaining { font-size: 18px; }
+  /* den store knap for sig; præmien og "Flyv med" deler rækken under den */
+  .journey__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; width: 100%; }
+  .journey__actions > .btn--primary, .journey__actions--solo > .prize { grid-column: 1 / -1; }
+  .journey__actions .prize { max-width: none; min-width: 0; }
+}
+
+/* ?still=1: frys al bevægelse (skærmbilleder og test). Varighed 0 i stedet for "none", så slut-tilstanden stadig gælder. */
+.still *, .still *::before, .still *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; transition-delay: 0s !important; }
