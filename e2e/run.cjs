@@ -37,6 +37,14 @@ function report(seen) {
   }
 }
 
+// Et løfte, et scenarie har sat i gang uden at vente på det, kan fejle, efter at scenariet er gået
+// videre — typisk fordi siden blev lukket imens. Uden opsyn vælter det hele kørslen, før den når at
+// fortælle, hvad der egentlig gik galt. Her tæller det i stedet som en fejl i det scenarie, der kører.
+let stray = null;
+process.on('unhandledRejection', error => {
+  stray = stray || error;
+});
+
 async function main() {
   const filters = process.argv.slice(2);
   const files = fs.readdirSync(__dirname).filter(name => SCENARIO_FILE.test(name)).sort();
@@ -57,6 +65,7 @@ async function main() {
     const cleanups = [];
     const started = Date.now();
     let error = null;
+    stray = null;
     helpers.takeSeen();
     try {
       await withTimeout(scenario.run({
@@ -79,11 +88,18 @@ async function main() {
         // Oprydning må ikke skjule scenariets eget resultat.
       }
     }
+    // Løfter uden opsyn, der fejlede under oprydningen, når frem her.
+    await new Promise(resolve => setImmediate(resolve));
+    const unattended = stray;
+    if (!error && unattended) error = new Error(`et løfte, scenariet ikke ventede på, fejlede: ${unattended?.stack || unattended}`);
     const seconds = ((Date.now() - started) / 1000).toFixed(1);
     const label = scenario.name || file;
     if (error) {
       console.log(`FAIL  ${label}  (${seconds} s)`);
       console.log(`      ${String(error.stack || error).split('\n').join('\n      ')}`);
+      if (unattended && !String(error.message).includes('scenariet ikke ventede på')) {
+        console.log(`      Desuden fejlede et løfte, scenariet ikke ventede på: ${String(unattended?.stack || unattended).split('\n').join('\n      ')}`);
+      }
       report(helpers.takeSeen());
     } else {
       console.log(`PASS  ${label}  (${seconds} s)`);
