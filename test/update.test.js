@@ -16,11 +16,15 @@ function fakeDoc({ build = 'aaaaaaaaaa' } = {}) {
   const doc = {
     documentElement: { dataset: build ? { build } : {} },
     hidden: false,
+    warm: true,
+    fetching: false,
     sheetOpen: false,
     party: false,
     riding: false,
     fields: [],
     querySelector(selector) {
+      if (selector === ':root:not([data-warm])') return doc.warm ? null : {};
+      if (selector === '[data-fetching]') return doc.fetching ? {} : null;
       if (selector === 'dialog[open]') return doc.sheetOpen ? {} : null;
       if (selector === '.party-layer > :not(.sr-only)') return doc.party ? {} : null;
       if (selector === '[data-riding]') return doc.riding ? {} : null;
@@ -171,6 +175,12 @@ const cacheOf = build => `laeseraket-shell-v6-${build}`;
 test('isSafe: et åbent ark, et felt med tekst, en fejring på skærmen eller en tur med raketten holder siden', () => {
   const doc = fakeDoc();
   assert.equal(isSafe(doc), true);
+  doc.warm = false;
+  assert.equal(isSafe(doc), false, 'siden henter stadig sine egne dele');
+  doc.warm = true;
+  doc.fetching = true;
+  assert.equal(isSafe(doc), false, '3D-scenens filer hentes');
+  doc.fetching = false;
   doc.sheetOpen = true;
   assert.equal(isSafe(doc), false, 'et åbent ark');
   doc.sheetOpen = false;
@@ -317,6 +327,34 @@ test('nogen skriver: den nye udgave venter, til feltet er tomt igen', async () =
   assert.ok(Number(doc.documentElement.dataset.updateHeld) >= 5, 'der kigges igen med faste mellemrum');
   // Bogen er sendt, og formularen er tom igen.
   doc.fields = [field('')];
+  await clock.advance(RETRY_EVERY);
+  assert.deepEqual(next.received, [ASK_BUILD, TAKE_OVER]);
+  sw.switchTo(next);
+  await settle();
+  assert.equal(reloads.length, 1);
+});
+
+test('siden henter stadig sine egne dele: den nye udgave venter, til den er færdig', async () => {
+  const sw = fakeContainer({ controller: fakeWorker({ state: 'activated' }) });
+  const { env, clock, doc, reloads } = setup({ build: OWN, sw });
+  watchUpdates(env);
+  await settle();
+  // Lige åbnet: de øvrige visninger hentes endnu i baggrunden.
+  doc.warm = false;
+  const next = fakeWorker({ answer: NEW });
+  sw.install(next);
+  await settle();
+  assert.deepEqual(next.received, [], 'intet skift, mens siden selv henter filer');
+  assert.equal(doc.documentElement.dataset.update, 'held');
+  await clock.advance(RETRY_EVERY * 3);
+  assert.deepEqual(next.received, []);
+  // Visningerne er hentet, men nu henter rumrejsen 3D-scenens filer: stadig intet skift.
+  doc.warm = true;
+  doc.fetching = true;
+  await clock.advance(RETRY_EVERY);
+  assert.deepEqual(next.received, []);
+  // Alt er hentet: nu bedes den nye udgave tage over.
+  doc.fetching = false;
   await clock.advance(RETRY_EVERY);
   assert.deepEqual(next.received, [ASK_BUILD, TAKE_OVER]);
   sw.switchTo(next);

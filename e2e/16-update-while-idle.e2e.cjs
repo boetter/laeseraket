@@ -23,6 +23,8 @@ module.exports = {
     other.on('pageerror', error => errors.push(`pageerror (fane 2): ${error.message}`));
     await other.goto(`${server.url}/`);
     await helpers.waitForTotal(other, expected.total);
+    // Fanen har stået åben lidt og er færdig med at hente sine egne dele.
+    await updates.waitForWarm(other);
     assert.equal((await updates.pageInfo(other)).build, first);
     const books = await updates.storedBooks(page);
     assert.ok(books.length >= expected.bookCount);

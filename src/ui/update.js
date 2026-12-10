@@ -23,7 +23,13 @@ export const ASK_BUILD = { type: 'build' };
 // der kun står i kø, går ikke tabt ved en genindlæsning (den gemmes som "owed"); kun den, der er
 // på skærmen, holder igen. Skærmlæserens usynlige linje i fejringslaget tæller ikke. En tur med
 // raketten ("Flyv med", mærket data-riding af forsiden) skal også have lov at blive fløjet færdig.
+// Og siden skal være færdig med at hente sine egne dele: de øvrige visninger (data-warm på <html>,
+// sat af main.js) og 3D-scenen (data-fetching, sat af journey.js, mens dens filer hentes). En fil,
+// der bliver bedt om, netop som den gamle service worker lukkes ned, får nemlig Chromium til at
+// starte den gamle igen og lade den nye vente i op til fem minutter.
 export function isSafe(doc) {
+  if (doc.querySelector(':root:not([data-warm])')) return false;
+  if (doc.querySelector('[data-fetching]')) return false;
   if (doc.querySelector('dialog[open]')) return false;
   if (isTyping(doc.querySelectorAll('input, textarea'))) return false;
   if (doc.querySelector('.party-layer > :not(.sr-only)')) return false;

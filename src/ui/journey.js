@@ -556,12 +556,17 @@ export function createJourney(container, options = {}) {
       return;
     }
     armReadyTimer();
+    // Mens scenens filer hentes, er rejsen mærket med data-fetching: så længe venter en ny udgave
+    // af appen med at tage over (isSafe i src/ui/update.js).
+    container.dataset.fetching = '';
     let module;
     try {
       module = await import('../scene/scene.js');
     } catch {
       fallback('3D-scenen kunne ikke hentes');
       return;
+    } finally {
+      delete container.dataset.fetching;
     }
     if (destroyed || current !== 'loading') {
       return;

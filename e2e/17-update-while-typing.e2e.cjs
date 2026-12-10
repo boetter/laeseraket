@@ -6,10 +6,6 @@ const updates = require('./update-helpers.cjs');
 
 const TITLE = '#add-form [name="title"]';
 
-// Siden holder igen: den nye udgave venter på et sikkert øjeblik, og der er spurgt mindst to gange.
-const waitUntilHeld = (helpers, page) => helpers.waitFor(page, () => document.documentElement.dataset.update === 'held'
-  && Number(document.documentElement.dataset.updateHeld) >= 2);
-
 module.exports = {
   name: 'S17 update-while-typing',
   async run({ browser, port, helpers: h, cleanup }) {
@@ -30,7 +26,7 @@ module.exports = {
     const second = await updates.release(h, server);
     await updates.checkForUpdate(page);
     await h.waitUntil(async () => (await updates.workerInfo(page))?.waiting, 'den nye udgave blev aldrig installeret');
-    await waitUntilHeld(h, page);
+    await updates.waitForHeld(h, page);
     assert.equal(await updates.loads(page), 1, 'siden blev ikke genindlæst');
     assert.equal(await page.inputValue(TITLE), 'Ronja Røverdat', 'teksten står der endnu');
     assert.equal((await updates.pageInfo(page)).build, first);
@@ -49,13 +45,14 @@ module.exports = {
     other.on('pageerror', error => errors.push(`pageerror (fane 2): ${error.message}`));
     await other.goto(`${server.url}/`);
     await h.waitForTotal(other, expected.total);
+    await updates.waitForWarm(other);
     await page.click('.add [data-value="hugo"]');
     await page.fill(TITLE, 'Mesterdetektiven Blomkvist');
     await page.fill('#add-form [name="pages"]', '40');
     const third = await updates.release(h, server);
     await updates.checkForUpdate(other);
     await updates.waitForInstalled(other, third, 'den anden fane kom aldrig over på den nye udgave');
-    await waitUntilHeld(h, page);
+    await updates.waitForHeld(h, page);
     assert.equal(await updates.loads(page), 2, 'fanen med bogen blev ikke genindlæst');
     assert.equal((await updates.pageInfo(page)).build, second);
     assert.equal(await page.inputValue(TITLE), 'Mesterdetektiven Blomkvist');

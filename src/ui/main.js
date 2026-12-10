@@ -362,7 +362,14 @@ document.documentElement.dataset.started = '';
 
 // Når forsiden er på plads, hentes de øvrige visninger i baggrunden: fanerne skifter med det samme,
 // alle dele stammer fra samme udgave af appen, og de ligger klar, hvis nettet forsvinder.
+// Når de er hentet (eller har opgivet), er siden færdig med at hente sine egne dele: data-warm på
+// <html>. Så længe venter en ny udgave med at tage over (isSafe i update.js). Beder en side nemlig
+// om en fil i samme øjeblik, som den gamle service worker lukkes ned, starter Chromium den gamle
+// igen og lader den nye vente i op til fem minutter.
+const WARM_LIMIT = 20_000; // senest så længe efter opstart regnes siden for færdig, også hvis 'load' aldrig kommer
+const warm = () => { document.documentElement.dataset.warm = ''; };
 function warmUp() {
-  for (const load of Object.values(LOAD)) load().catch(() => {});
+  Promise.allSettled(Object.values(LOAD).map(load => load())).then(warm);
 }
 addEventListener('load', () => (window.requestIdleCallback ? requestIdleCallback(warmUp, { timeout: 4000 }) : setTimeout(warmUp, 1500)));
+setTimeout(warm, WARM_LIMIT);

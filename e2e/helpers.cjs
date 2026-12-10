@@ -56,9 +56,13 @@ function serverOperations(server) {
 }
 
 // Browserens egne konsolbeskeder, når nettet eller serveren er væk. De lyder forskelligt i
-// Chromium og WebKit, så scenarier, der selv slukker for nettet, tillader dem alle.
+// Chromium og WebKit, så scenarier, der selv slukker for nettet, tillader dem alle. Et kald, der
+// rammer en forbindelse, serveren netop har lukket, hedder i Chromium ERR_CONNECTION_RESET,
+// ERR_CONNECTION_CLOSED, ERR_CONNECTION_ABORTED eller ERR_SOCKET_NOT_CONNECTED — alt efter hvor
+// langt lukningen er nået.
 const NETWORK_DOWN = [
   /ERR_INTERNET_DISCONNECTED/, /ERR_CONNECTION_REFUSED/, /ERR_EMPTY_RESPONSE/, /ERR_FAILED/, /Failed to fetch/,
+  /ERR_CONNECTION_RESET/, /ERR_CONNECTION_CLOSED/, /ERR_CONNECTION_ABORTED/, /ERR_SOCKET_NOT_CONNECTED/,
   /WebKit encountered an internal error/, /Could not connect to/, /Connection terminated unexpectedly/, /Connection reset/, /Load failed/
 ];
 
