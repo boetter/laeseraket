@@ -15,11 +15,11 @@ export function badgeProgressText(badge) {
     case 'pages2500':
     case 'goal':
     case 'bonus':
-      return `${fmt(current)} af ${fmt(target)} sider — ${fmt(target - current)} sider tilbage`;
+      return `${fmt(current)} af ${fmt(target)} sider — ${plural(target - current, 'side', 'sider')} tilbage`;
     case 'big300':
     case 'big500':
       return current > 0
-        ? `Din tykkeste bog har ${fmt(current)} sider. Find en på ${fmt(target)} sider eller mere`
+        ? `Din tykkeste bog har ${plural(current, 'side', 'sider')}. Find en på ${fmt(target)} sider eller mere`
         : `Ingen bøger endnu. Find en på ${fmt(target)} sider eller mere`;
     case 'bookworm':
       return `${fmt(current)} af ${plural(target, 'bog', 'bøger')} på én måned`;

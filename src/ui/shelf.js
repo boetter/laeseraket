@@ -208,7 +208,7 @@ export function mountShelf(root, ctx) {
       node.dataset.id = book.id;
       return keyed(node, key);
     });
-    const label = stats.books.length ? `Har læst · ${books(stats.books.length)} · ${fmt(stats.pages)} sider` : 'Har læst';
+    const label = stats.books.length ? `Har læst · ${books(stats.books.length)} · ${plural(stats.pages, 'side', 'sider')}` : 'Har læst';
     replace(slots.read, keyed(shelfRows(spines, { label: plate('✅', label), name: label, empty: 'Her kommer dine læste bøger til at stå.' }), 'read'));
   }
 

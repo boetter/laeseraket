@@ -72,15 +72,15 @@ export function ladderSteps(readers) {
 // "2 trin til Rumhelt": det, et barn gerne vil vide om sig selv.
 export function nextRankText(name, stats) {
   if (!stats.nextRank) return `${name} er Univers-legende! 🌌`;
-  return `${name}: ${fmt(stats.nextRank.remaining)} sider til ${stats.nextRank.title}`;
+  return `${name}: ${plural(stats.nextRank.remaining, 'side', 'sider')} til ${stats.nextRank.title}`;
 }
 
 // Tempoet i ord. p = pace(total)
 export function paceSentence(total, p) {
   if (total >= GOAL) return 'I har nået målet på 20.000 sider! 🎉';
   if (p.diff > 0) return `I er ${plural(p.diff, 'side', 'sider')} foran planen`;
-  if (p.diff === 0) return `I følger planen helt præcist — ≈ ${fmt(p.daily)} sider om dagen bringer jer i mål`;
-  return `I er ${plural(-p.diff, 'side', 'sider')} efter planen — ≈ ${fmt(p.daily)} sider om dagen bringer jer i mål`;
+  if (p.diff === 0) return `I følger planen helt præcist — ≈ ${plural(p.daily, 'side', 'sider')} om dagen bringer jer i mål`;
+  return `I er ${plural(-p.diff, 'side', 'sider')} efter planen — ≈ ${plural(p.daily, 'side', 'sider')} om dagen bringer jer i mål`;
 }
 
 // De fire milepæle med "N sider tilbage" på den næste.

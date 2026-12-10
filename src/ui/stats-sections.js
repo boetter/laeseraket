@@ -20,12 +20,12 @@ export function tiles(family, avatars) {
   return el('div', { class: 'stats-tiles' }, [
     tile('books', 'Bøger i alt', big(fmt(family.bookCount))),
     tile('pages', 'Sider i alt', big(fmt(family.total))),
-    tile('average', 'Snit pr. bog', family.bookCount ? [big(fmt(family.average)), el('span', { class: 'stats-tile__unit' }, 'sider')] : big('—')),
+    tile('average', 'Snit pr. bog', family.bookCount ? [big(fmt(family.average)), el('span', { class: 'stats-tile__unit' }, family.average === 1 ? 'side' : 'sider')] : big('—')),
     tile('biggest', 'Tykkeste bog', biggest
-      ? el('span', { class: 'stats-tile__book' }, [cover(biggest, { size: 'tiny' }), el('span', { class: 'stats-tile__text' }, [el('span', { class: 'stats-tile__title' }, biggest.title), el('span', { class: 'stats-tile__unit' }, `${fmt(biggest.pages)} sider`)])])
+      ? el('span', { class: 'stats-tile__book' }, [cover(biggest, { size: 'tiny' }), el('span', { class: 'stats-tile__text' }, [el('span', { class: 'stats-tile__title' }, biggest.title), el('span', { class: 'stats-tile__unit' }, plural(biggest.pages, 'side', 'sider'))])])
       : big('—')),
     tile('top', 'Flittigste læser', topReader
-      ? el('span', { class: `stats-tile__book reader-${topReader.reader.id}` }, [avatar(topReader.reader.id, avatars[topReader.reader.id] || '', { size: 'small' }), el('span', { class: 'stats-tile__text' }, [el('span', { class: 'stats-tile__title' }, topReader.reader.name), el('span', { class: 'stats-tile__unit' }, `${fmt(topReader.pages)} sider`)])])
+      ? el('span', { class: `stats-tile__book reader-${topReader.reader.id}` }, [avatar(topReader.reader.id, avatars[topReader.reader.id] || '', { size: 'small' }), el('span', { class: 'stats-tile__text' }, [el('span', { class: 'stats-tile__title' }, topReader.reader.name), el('span', { class: 'stats-tile__unit' }, plural(topReader.pages, 'side', 'sider'))])])
       : big('—'))
   ]);
 }
@@ -128,7 +128,7 @@ export function journey(list, total, p) {
   const coins = milestoneSteps(list, total).map(step => el('li', { class: `stats-goal${step.reached ? ' stats-goal--reached' : ''}${step.next ? ' stats-goal--next' : ''}` }, [
     el('span', { class: 'stats-goal__coin', 'aria-hidden': 'true' }, [el('span', {}, `${step.mark} %`), step.reached ? el('i', { class: 'stats-goal__check' }, '✓') : null]),
     el('b', { class: 'stats-goal__pages' }, `${fmt(step.pages)} sider`),
-    el('span', { class: 'stats-goal__state' }, step.reached ? 'Nået!' : step.next ? `${fmt(step.remaining)} sider tilbage` : 'Senere')
+    el('span', { class: 'stats-goal__state' }, step.reached ? 'Nået!' : step.next ? `${plural(step.remaining, 'side', 'sider')} tilbage` : 'Senere')
   ]));
   return el('article', { class: 'card stats-journey' }, [
     el('ol', { class: 'stats-journey__goals' }, coins),

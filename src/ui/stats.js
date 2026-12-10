@@ -8,7 +8,9 @@ import { $, el, today } from './dom.js';
 import { monthChart } from './stats-chart.js';
 import { journey, ladder, medalBoard, race, tiles } from './stats-sections.js';
 
-const title = (text, small = '') => el('h2', { class: 'section-title' }, small ? [text, el('small', {}, small)] : text);
+// Tippet står med lille skrift lige efter overskriften. For en skærmlæser skal der være en pause
+// imellem, ellers lyder det som ét ord ("5.000tryk"); kommaet ses ikke.
+const title = (text, small = '') => el('h2', { class: 'section-title' }, small ? [text, el('span', { class: 'sr-only' }, ', '), el('small', {}, small)] : text);
 
 // Den knap, der har fokus, findes igen i den nye udgave af sektionen (samme læser, samme medalje).
 function focusKey(host) {

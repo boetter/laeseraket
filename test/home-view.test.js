@@ -19,7 +19,7 @@ const book = (fields = {}) => createBook({
 const item = (reader, status, fields = {}) => createShelfItem({ reader, status, title: `Hylde ${++seq}`, ...fields }, T0, stableUuid(`hjem-hylde-${seq}`));
 
 test('tæller-linjen: dansk tusindtal og højst én decimal', () => {
-  assert.equal(heroSub(9673), '9.673 af 20.000 sider · 48,4 % af målet');
+  assert.equal(heroSub(9673), '9.673 af 20.000 sider · 48,3 % af målet');
   assert.equal(heroSub(0), '0 af 20.000 sider · 0 % af målet');
   assert.equal(heroSub(10000), '10.000 af 20.000 sider · 50 % af målet');
   assert.equal(percentText(20000), '100');

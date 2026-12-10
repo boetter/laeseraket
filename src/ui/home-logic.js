@@ -11,8 +11,9 @@ export const MARKS = [25, 50, 75];
 export const readerName = id => READERS.find(reader => reader.id === id)?.name || '?';
 export const shareOf = total => Math.min(1, Math.max(0, total / GOAL));
 
-// "48,4" — højst én decimal, dansk komma.
-export const percentText = total => (total / GOAL * 100).toLocaleString('da-DK', { maximumFractionDigits: 1 });
+// "48,3" — højst én decimal, dansk komma. Rundet ned, så der aldrig står "50 %" eller
+// "100 % af målet", før familien faktisk er nået dertil.
+export const percentText = total => (Math.floor(total * 1000 / GOAL) / 10).toLocaleString('da-DK', { maximumFractionDigits: 1 });
 
 export const heroSub = total => `${fmt(total)} af ${fmt(GOAL)} sider · ${percentText(total)} % af målet`;
 
@@ -20,20 +21,20 @@ export const heroSub = total => `${fmt(total)} af ${fmt(GOAL)} sider · ${percen
 export function heroChips(total, family, date = new Date()) {
   const plan = pace(total, date);
   const chips = [];
-  if (plan.diff > 0) chips.push({ text: `${fmt(plan.diff)} sider foran planen`, variant: 'good' });
-  else if (plan.diff < 0) chips.push({ text: `${fmt(-plan.diff)} sider efter planen`, variant: 'warn' });
+  if (plan.diff > 0) chips.push({ text: `${plural(plan.diff, 'side', 'sider')} foran planen`, variant: 'good' });
+  else if (plan.diff < 0) chips.push({ text: `${plural(-plan.diff, 'side', 'sider')} efter planen`, variant: 'warn' });
   else chips.push({ text: 'Lige på planen', variant: 'good' });
   chips.push({ text: `Dag ${plan.day} af ${plan.days}`, variant: '' });
   if (total >= GOAL) chips.push({ text: 'Målet er nået 🎉', variant: 'good' });
-  else chips.push({ text: `≈ ${fmt(plan.daily)} sider om dagen herfra`, variant: '' });
+  else chips.push({ text: `≈ ${plural(plan.daily, 'side', 'sider')} om dagen herfra`, variant: '' });
   if (family.readingCount > 0) {
-    chips.push({ text: `📖 ${fmt(family.pagesInProgress)} sider på vej i ${plural(family.readingCount, 'bog', 'bøger')}`, variant: 'warn', action: 'shelf' });
+    chips.push({ text: `📖 ${plural(family.pagesInProgress, 'side', 'sider')} på vej i ${plural(family.readingCount, 'bog', 'bøger')}`, variant: 'warn', action: 'shelf' });
   }
   return chips;
 }
 
 // null betyder "målet er nået".
-export const remainingPages = total => (total >= GOAL ? null : `${fmt(GOAL - total)} sider`);
+export const remainingPages = total => (total >= GOAL ? null : plural(GOAL - total, 'side', 'sider'));
 
 export const journeyMarks = total => MARKS.map(mark => ({
   share: mark / 100,
@@ -44,7 +45,7 @@ export const journeyMarks = total => MARKS.map(mark => ({
 
 /* ---------- personkortene ---------- */
 
-export const personLabel = stats => `${stats.reader.name}s boghylde: ${fmt(stats.pages)} sider, ${plural(stats.bookCount, 'bog', 'bøger')}`;
+export const personLabel = stats => `${stats.reader.name}s boghylde: ${plural(stats.pages, 'side', 'sider')}, ${plural(stats.bookCount, 'bog', 'bøger')}`;
 
 // { bold, rest } til "<b>6 sider</b> til Kometjæger" — eller kun rest på øverste trin.
 export function nextRankText(stats) {
@@ -189,9 +190,9 @@ export function logRows(books, { sort = 'date', limit = PAGE_SIZE } = {}) {
   return rows;
 }
 
-export const logCount = (count, total) => `${plural(count, 'bog', 'bøger')} · ${fmt(total)} sider`;
+export const logCount = (count, total) => `${plural(count, 'bog', 'bøger')} · ${plural(total, 'side', 'sider')}`;
 
-export const entryLabel = book => `${book.title}, ${fmt(book.pages)} sider, ${readerName(book.reader)}, ${dateLabel(book.date, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+export const entryLabel = book => `${book.title}, ${plural(book.pages, 'side', 'sider')}, ${readerName(book.reader)}, ${dateLabel(book.date, { day: 'numeric', month: 'long', year: 'numeric' })}`;
 
 /* ---------- opsendelsen ---------- */
 
@@ -203,5 +204,5 @@ export function launchPlan(change, { hidden = false } = {}) {
   // Sider ned (slettet eller rettet) — eller en helt ny enhed, der henter familiens bøger første
   // gang (change.news === false): raketten glider bare på plads, uden fest.
   if (diff < 0 || change.news === false) return { up: diff > 0, share, total: change.totalAfter, boost: false, say: '', whoosh: false, burst: 0 };
-  return { up: true, share, total: change.totalAfter, boost: true, say: `+${fmt(diff)} sider`, whoosh: !hidden || change.local, burst: 60 };
+  return { up: true, share, total: change.totalAfter, boost: true, say: `+${plural(diff, 'side', 'sider')}`, whoosh: !hidden || change.local, burst: 60 };
 }

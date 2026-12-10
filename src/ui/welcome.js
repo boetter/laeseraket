@@ -1,7 +1,7 @@
 // Første gang den nye udgave åbnes på en enhed, der kender den gamle: sig goddag, vis hvad der er nyt
 // — og først og fremmest, at alle familiens bøger og sider er fulgt med.
 import { familyStats } from '../derive.js';
-import { button, el, fmt, plural } from './dom.js';
+import { button, el, plural } from './dom.js';
 import { openSheet } from './kit.js';
 
 const NEWS = [
@@ -13,7 +13,7 @@ const NEWS = [
 // synced: false, når familiens fælles logbog ikke kunne hentes endnu. Så er tallene kun denne
 // enheds — og det skal stå klart, så ingen tror, at bøger er blevet væk.
 export function carriedText({ bookCount, total }, { synced = true } = {}) {
-  const books = `${plural(bookCount, 'bog', 'bøger')} og ${fmt(total)} sider`;
+  const books = `${plural(bookCount, 'bog', 'bøger')} og ${plural(total, 'side', 'sider')}`;
   return synced
     ? `Alle jeres bøger er fløjet med: ${books}.`
     : `På denne enhed ligger ${books}. Familiens fælles logbog bliver hentet, så snart der er forbindelse.`;

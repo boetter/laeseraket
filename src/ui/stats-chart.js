@@ -1,7 +1,7 @@
 // "Sider pr. måned": stablede legetøjsklodser, én søjle pr. måned. Kun DOM og CSS — ingen canvas.
 // Søjlerne bygges én gang og opdateres på stedet, så højderne glider fra den gamle værdi til den nye.
 import { READERS } from '../config.js';
-import { el, fmt, setVars } from './dom.js';
+import { el, fmt, plural, setVars } from './dom.js';
 import { avatar } from './kit.js';
 import { chartSummary, compactNumber, monthName, planMonths } from './stats-text.js';
 
@@ -23,7 +23,7 @@ function table(months) {
     ...READERS.map(reader => el('td', {}, fmt(month.byReader[reader.id]))),
     el('td', {}, fmt(month.pages))
   ]));
-  return el('table', { class: 'sr-only' }, [el('caption', {}, 'Sider pr. måned for hver læser'), el('thead', {}, head), el('tbody', {}, rows)]);
+  return el('table', {}, [el('caption', {}, 'Sider pr. måned for hver læser'), el('thead', {}, head), el('tbody', {}, rows)]);
 }
 
 function column() {
@@ -44,7 +44,7 @@ function paintColumn(part, data, animate) {
   const signature = data.blocks.map(block => `${block.reader}:${block.pages}`).join(',');
   if (signature !== part.signature) {
     part.signature = signature;
-    part.bar.replaceChildren(...data.blocks.map(block => setVars(el('span', { class: `stats-block reader-${block.reader}`, title: `${nameOf(block.reader)}: ${fmt(block.pages)} sider` }), { '--s': block.share })));
+    part.bar.replaceChildren(...data.blocks.map(block => setVars(el('span', { class: `stats-block reader-${block.reader}`, title: `${nameOf(block.reader)}: ${plural(block.pages, 'side', 'sider')}` }), { '--s': block.share })));
   }
   const height = shown ? data.share : 0;
   if (!animate) return setVars(part.bar, { '--h': height });
@@ -58,7 +58,9 @@ export function monthChart(ctx) {
   const plot = el('div', { class: 'stats-chart__plot' }, [planLine, ...columns.map(part => part.node)]);
   const chart = el('div', { class: 'stats-chart', role: 'img' }, plot);
   const legendHost = el('div', { class: 'stats-chart__legend' });
-  const tableHost = el('div');
+  // Skjult for øjet i en kasse, der klipper: en tabel bliver aldrig smallere end sit indhold, så
+  // med sr-only på selve tabellen kunne siden rulle sidelæns på en smal telefon.
+  const tableHost = el('div', { class: 'sr-only' });
   const node = el('article', { class: 'card stats-chart-card' }, [legendHost, chart, tableHost]);
   let first = true;
 

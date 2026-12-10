@@ -9,6 +9,13 @@
 .confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 90; }
 
 .app { position: relative; z-index: 1; max-width: 1240px; margin: 0 auto; padding: 22px 28px 72px; }
+/* viewport-fit=cover: på en iPhone på tværs ligger kanten ellers under kameraets hak. max() lader
+   alt være som før på skærme uden hak. */
+.app {
+  padding-top: max(22px, env(safe-area-inset-top, 0px));
+  padding-right: max(28px, env(safe-area-inset-right, 0px));
+  padding-left: max(28px, env(safe-area-inset-left, 0px));
+}
 .topbar__right { display: flex; align-items: center; gap: 12px; }
 .statusline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 32px; margin-top: 14px; }
 .view { animation: view-in .35s var(--ease); }
@@ -29,6 +36,8 @@
   animation: toast-in .45s var(--spring) both;
 }
 .notice:empty { display: none; }
+/* "Fortryd" skal et barn kunne ramme med tommelfingeren, før beskeden forsvinder */
+.notice .btn { min-height: 44px; }
 
 /* ---------- forside: tæller ---------- */
 .hero { padding-top: 26px; text-align: center; }
@@ -51,7 +60,7 @@
 
 /* ---------- forside: familien ---------- */
 .people { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 34px; }
-.person { border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); font: inherit; }
+.person { border: 1px solid rgba(var(--c-rgb), .45); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); font: inherit; }
 
 /* ---------- forside: ny bog + logbog ---------- */
 .deck { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 22px; margin-top: 34px; align-items: start; }
@@ -71,7 +80,9 @@
 .shelf-chip {
   display: inline-flex; align-items: center; gap: 9px; max-width: 100%; padding: 5px 13px 5px 7px; border-radius: 13px;
   font: 600 14.5px/1.15 var(--display); color: var(--ink); text-align: left;
+  border: 1.5px solid rgba(var(--c-rgb), .45);
   border: 1.5px solid color-mix(in srgb, var(--c) 45%, transparent);
+  background: rgba(var(--c-rgb), .13);
   background: color-mix(in srgb, var(--c) 13%, transparent);
   transition: transform .12s var(--spring), background .15s;
 }
@@ -85,7 +96,8 @@
 .filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
 .filters .search { grid-column: 1 / -1; }
 .filters .field > span { margin-bottom: 4px; font-size: 12px; }
-.filters .field input, .filters .field select { min-height: 42px; padding: 8px 12px; border-radius: 12px; font-size: 14.5px; }
+/* 16 px som alle andre felter: under det zoomer iPhone og iPad hele siden ind, når et barn trykker */
+.filters .field input, .filters .field select { min-height: 42px; padding: 8px 12px; border-radius: 12px; font-size: 16px; }
 .log { margin: 10px -8px 0; }
 .month-heading { margin: 20px 0 6px 10px; font: 700 12px/1 var(--body); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
 .log .month-heading:first-child { margin-top: 12px; }
@@ -110,7 +122,7 @@ button.entry:active { background: rgba(255, 255, 255, .08); }
 .profile__medals-title { margin-bottom: 10px; }
 .avatar-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; justify-items: center; }
 .avatar-grid button { padding: 0; border: 0; border-radius: 50%; background: none; transition: transform .15s var(--spring); }
-.avatar-grid button[aria-pressed="true"] .avatar { box-shadow: inset 0 0 0 3px #fff, 0 0 0 4px var(--gold), 0 4px 0 color-mix(in srgb, var(--c) 48%, black), 0 10px 16px rgba(0, 0, 0, .4); }
+.avatar-grid button[aria-pressed="true"] .avatar { box-shadow: inset 0 0 0 3px #fff, 0 0 0 4px var(--gold), 0 4px 0 rgba(var(--c-rgb), .48), 0 10px 16px rgba(0, 0, 0, .4); box-shadow: inset 0 0 0 3px #fff, 0 0 0 4px var(--gold), 0 4px 0 color-mix(in srgb, var(--c) 48%, black), 0 10px 16px rgba(0, 0, 0, .4); }
 @media (hover: hover) { .avatar-grid button:hover { transform: translateY(-4px) scale(1.08); } }
 
 /* kolonnerne står i shelf.css */
@@ -119,6 +131,9 @@ button.entry:active { background: rgba(255, 255, 255, .08); }
 .empty-state { display: grid; justify-items: center; gap: 12px; padding: 34px 22px; text-align: center; color: var(--muted); border: 2px dashed rgba(255, 255, 255, .16); border-radius: var(--r-l); }
 .empty-state__icon { font-size: 44px; line-height: 1; }
 .empty-state b { font: 600 20px/1.2 var(--display); color: var(--ink); }
+/* På en smal telefon (320 px) må knappens tekst gå på to linjer i stedet for at skubbe siden sidelæns */
+.empty-state .btn { max-width: 100%; padding-block: 10px; white-space: normal; }
+@media (max-width: 359px) { .empty-state .btn { line-height: 1.15; } }
 
 .bookcase { margin-top: 30px; padding: 22px 18px 4px; }
 /* "+"-bogen sidst på ønskehylden */
@@ -171,7 +186,12 @@ input[type="range"].slider { width: 100%; height: 26px; margin: 0; background: t
 }
 @media (max-width: 720px) {
   /* plads til bundbjælken med fanerne */
-  .app { padding: 16px 14px calc(112px + env(safe-area-inset-bottom, 0px)); }
+  .app {
+    padding: 16px 14px calc(112px + env(safe-area-inset-bottom, 0px));
+    padding-top: max(16px, env(safe-area-inset-top, 0px));
+    padding-right: max(14px, env(safe-area-inset-right, 0px));
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+  }
   .brand h1 { font-size: 23px; }
   .journey__stage { margin: 0 -14px; height: clamp(250px, 74vw, 320px); }
   .journey__bar { justify-content: center; text-align: center; }

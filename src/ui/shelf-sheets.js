@@ -4,7 +4,7 @@
 // imens, viser handlingens egen fejl sig i arket.
 import { AVATARS } from '../config.js';
 import { readerStats } from '../derive.js';
-import { button, el, fmt, today } from './dom.js';
+import { button, el, fmt, plural, today } from './dom.js';
 import { avatar, choicePick, cover, field, medal, openSheet, reactionPick, tube } from './kit.js';
 import { errorLine, undoAdd } from './sheets.js';
 import { dateProblem } from './home-logic.js';
@@ -296,7 +296,7 @@ export function openWishSheet(ctx, id, { fallback = null } = {}) {
       el('div', { class: 'book-detail shelf-wish' }, [
         cover(item, { wish: true }),
         el('div', { class: 'book-detail__text' }, [
-          el('p', { class: 'book-detail__facts' }, item.pages > 0 ? `${fmt(item.pages)} sider` : 'Sidetal ukendt'),
+          el('p', { class: 'book-detail__facts' }, item.pages > 0 ? plural(item.pages, 'side', 'sider') : 'Sidetal ukendt'),
           item.note ? el('p', { class: 'book-detail__comment' }, `“${item.note}”`) : null,
           el('p', { class: 'shelf-wish__hint' }, 'Den står og venter på dig på ønskehylden.')
         ])

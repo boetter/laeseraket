@@ -32,7 +32,7 @@ function cardContent(stats, from) {
       el('small', {}, `/ ${fmt(PERSON_GOAL)} sider`),
       el('span', { class: 'person__count' }, plural(stats.bookCount, 'bog', 'bøger'))
     ]),
-    tube(share, { from, label: `${Math.round(share * 100)} % af ${fmt(PERSON_GOAL)} sider` }),
+    tube(share, { from, label: `${Math.floor(share * 100 + 1e-9)} % af ${fmt(PERSON_GOAL)} sider` }),
     el('div', { class: 'person__next' }, next.bold ? [el('b', {}, next.bold), next.rest] : next.rest),
     el('div', { class: 'person__now' }, nowReading(stats.reading[0])),
     medalRow(stats.badges)

@@ -129,12 +129,12 @@ export const trashedShelf = shelf => (Array.isArray(shelf) ? shelf : []).filter(
 export const deletedText = iso => `slettet ${new Date(iso).toLocaleDateString('da-DK', { day: 'numeric', month: 'short' })}`;
 
 export function bookMeta(book) {
-  return [nameOf(book.reader), `${fmt(book.pages)} sider`, deletedText(book.deletedAt)].join(' · ');
+  return [nameOf(book.reader), plural(book.pages, 'side', 'sider'), deletedText(book.deletedAt)].join(' · ');
 }
 
 export function shelfMeta(item) {
   const parts = [nameOf(item.reader), item.finishedAt ? 'læst færdig' : item.status === 'wish' ? 'vil læse' : 'læser nu'];
-  if (item.pages > 0) parts.push(`${fmt(item.pages)} sider`);
+  if (item.pages > 0) parts.push(plural(item.pages, 'side', 'sider'));
   parts.push(deletedText(item.deletedAt));
   return parts.join(' · ');
 }

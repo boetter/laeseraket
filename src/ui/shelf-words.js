@@ -24,9 +24,9 @@ export const possessive = name => (/[sxz]$/i.test(name) ? `${name}'` : `${name}s
 // Linjen under navnet og røret, der viser vejen fra denne rang til den næste.
 // strong er den fremhævede del (<b>), rest resten af linjen; label siger det hele til skærmlæsere.
 export function rankLine({ pages, rank, nextRank }) {
-  const read = `${fmt(pages)} sider læst`;
+  const read = `${plural(pages, 'side', 'sider')} læst`;
   if (!nextRank) return { strong: 'Højeste rang nået', rest: ` · ${read}`, label: `Højeste rang nået · ${read}`, share: 1 };
-  const strong = `${fmt(nextRank.remaining)} sider`;
+  const strong = plural(nextRank.remaining, 'side', 'sider');
   const rest = ` til ${nextRank.title} · ${read}`;
   const span = Math.max(1, nextRank.min - rank.min);
   return { strong, rest, label: `${strong}${rest}`, share: clamp((pages - rank.min) / span, 0, 1) };

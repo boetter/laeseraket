@@ -134,7 +134,12 @@ export function readerStats(state, readerId) {
   };
 }
 
-// Præcis samme regnestykke som pace() i den gamle app.js — kun total og dato er gjort til parametre.
+// Kalenderdagens nummer: midnat i lokal tid, uanset sommer- og vintertid. Et døgn er ikke altid
+// 24 timer, så en tæller i millisekunder ville skifte dag kl. 23 om vinteren.
+const calendarDay = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS;
+
+// Samme regnestykke som pace() i den gamle app.js — kun total og dato er gjort til parametre.
+// Eneste forskel: dagens nummer tælles i kalenderdage, så "Dag N" skifter ved midnat hele året.
 export function pace(total, date = new Date()) {
   const start = new Date(`${CHALLENGE.start}T00:00:00`);
   const end = new Date(`${CHALLENGE.end}T00:00:00`);
@@ -143,7 +148,7 @@ export function pace(total, date = new Date()) {
   const days = Math.round((end - start) / DAY_MS);
   return {
     diff: Math.round(total - GOAL * share),
-    day: Math.max(1, Math.min(days, Math.floor((stamp - start) / DAY_MS) + 1)),
+    day: Math.max(1, Math.min(days, calendarDay(stamp) - calendarDay(start) + 1)),
     days,
     daily: Math.max(0, Math.ceil((GOAL - total) / Math.max(1, Math.round((end - stamp) / DAY_MS)))),
     share

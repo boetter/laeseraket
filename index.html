@@ -41,7 +41,15 @@
       <button id="sync-problem" type="button" class="chip chip--warn" hidden></button>
     </div>
     <main>
-      <section id="home" class="view" aria-label="Forside"></section>
+      <section id="home" class="view" aria-label="Forside">
+        <!-- Pladsholder, til forsiden er klar: tællerens og rumrejsens form, ingen tekst. Forsiden
+             tømmer feltet, når den bygges. -->
+        <div class="home-wait" aria-hidden="true">
+          <span class="home-wait__counter"></span>
+          <span class="home-wait__line"></span>
+          <span class="home-wait__stage"></span>
+        </div>
+      </section>
       <section id="shelf" class="view" aria-label="Boghylder" hidden></section>
       <section id="stats" class="view" aria-label="Statistik" hidden></section>
       <section id="admin" class="view" aria-label="Data og backup" hidden></section>

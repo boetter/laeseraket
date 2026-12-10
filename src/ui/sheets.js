@@ -1,7 +1,7 @@
 // Dialoger, som flere visninger deler: detaljer om en læst bog, redigering, sletning med
 // fortryd og familiens præmie. Alle ændringer går gennem ctx.actions.
 import { GOAL, READERS } from '../config.js';
-import { button, dateLabel, el, fmt, today } from './dom.js';
+import { button, dateLabel, el, fmt, plural, today } from './dom.js';
 import { cover, field, openSheet, reactionPick, readerPick } from './kit.js';
 import { changedFields, dateProblem } from './home-logic.js';
 
@@ -55,7 +55,7 @@ const GONE = 'Bogen findes ikke længere i logbogen.';
 export function openBookDetail(ctx, id, { fallback = null } = {}) {
   const book = findBook(ctx, id);
   if (!book) return ctx.announce(GONE);
-  const facts = [`${fmt(book.pages)} sider`, readerName(book.reader), dateLabel(book.date, { day: 'numeric', month: 'long', year: 'numeric' })];
+  const facts = [plural(book.pages, 'side', 'sider'), readerName(book.reader), dateLabel(book.date, { day: 'numeric', month: 'long', year: 'numeric' })];
   return openSheet({
     title: book.title,
     lead: book.author || 'Ukendt forfatter',

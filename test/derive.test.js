@@ -316,7 +316,7 @@ test('boghylden: læser nu, ønsker, sider i gang og hyldemedaljer', () => {
   assert.equal(badgeById(readerStats(deletedFinished, 'alfred'), 'finisher').earned, false);
 });
 
-test('pace: præcis samme tal som den gamle formel, for mange datoer og totaler', () => {
+test('pace: samme tal som den gamle formel, for mange datoer og totaler', () => {
   const dates = [];
   const start = new Date(`${CHALLENGE.start}T00:00:00`).getTime();
   for (let offset = -40; offset <= 410; offset++) {
@@ -327,8 +327,11 @@ test('pace: præcis samme tal som den gamle formel, for mange datoer og totaler'
   for (const date of dates) {
     for (const total of [0, 1, 4999, 9673, 19999, 20000, 25000]) {
       const result = pace(total, date);
-      const { share, ...rest } = result;
-      assert.deepEqual(rest, oldPace(total, date), `${date.toISOString()} / ${total}`);
+      // Dagens nummer tælles nu i kalenderdage (se numbers.test.js); resten er den gamle formel.
+      const { share, day, ...rest } = result;
+      const { day: oldDay, ...old } = oldPace(total, date);
+      assert.deepEqual(rest, old, `${date.toISOString()} / ${total}`);
+      assert.ok(Math.abs(day - oldDay) <= 1, `${date.toISOString()} / ${total}`);
       assert.ok(share >= 0 && share <= 1);
       assert.equal(rest.diff, Math.round(total - GOAL * share));
     }

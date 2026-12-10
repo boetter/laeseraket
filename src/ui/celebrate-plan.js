@@ -48,7 +48,7 @@ export function shortTitle(title, room = TITLE_ROOM) {
 
 // Nyt fra de andre enheder: én bog nævnes ved navn, flere samles i én linje.
 export function newsText(books) {
-  const pages = `+${fmt(sumPages(books))} sider`;
+  const pages = `+${plural(sumPages(books), 'side', 'sider')}`;
   if (books.length === 1) {
     const [book] = books;
     return `🚀 ${nameOf(book.reader) || 'Familien'} har læst “${shortTitle(book.title)}” · ${pages}`;
@@ -109,7 +109,7 @@ function toAct(item, state, lower = []) {
   if (item.type === 'milestone') {
     const below = lower.length ? { lower } : {};
     if (item.mark >= 100) return { kind: 'prize', prize: typeof state?.prize === 'string' ? state.prize : '', keys, ...below };
-    const words = MILESTONE_WORDS[item.mark] || { title: `${item.mark} %`, text: `${fmt(item.pages)} sider` };
+    const words = MILESTONE_WORDS[item.mark] || { title: `${item.mark} %`, text: plural(item.pages, 'side', 'sider') };
     return { kind: 'milestone', mark: item.mark, pages: item.pages, title: words.title, text: words.text, keys, ...below };
   }
   const base = { kind: item.type, reader: item.reader, avatar: avatarOf(state, item.reader), keys };

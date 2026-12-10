@@ -1,7 +1,7 @@
 // Byggeklodserne til designsystemet i css/kit.css. Hver funktion returnerer et
 // DOM-element; ingen af dem kender til appens tilstand. Se dem samlet på dev/kit.html.
 import { EMOJIS, READERS } from '../config.js';
-import { clamp, el, fmt, setVars } from './dom.js';
+import { clamp, el, plural, setVars } from './dom.js';
 
 /* ---------- bogens udseende ---------- */
 
@@ -56,7 +56,7 @@ export function setShare(node, share) {
 // Glasrør med lysende væske. Farven følger nærmeste .reader-*-klasse.
 // from: den andel røret viste før — så stiger væsken synligt, selv om elementet er nyt.
 export function tube(share, { slim = false, label = '', from = null } = {}) {
-  const node = el('div', { class: `tube${slim ? ' tube--slim' : ''}`, role: 'img', 'aria-label': label || `${Math.round(clamp(share, 0, 1) * 100)} %` }, el('i'));
+  const node = el('div', { class: `tube${slim ? ' tube--slim' : ''}`, role: 'img', 'aria-label': label || `${Math.floor(clamp(share, 0, 1) * 100 + 1e-9)} %` }, el('i'));
   if (from == null || from === share) return setShare(node, share);
   setShare(node, from);
   requestAnimationFrame(() => requestAnimationFrame(() => setShare(node, share)));
@@ -199,7 +199,7 @@ export function spine(book, { onClick = null, label = '' } = {}) {
   const thickness = spineThickness(book.pages);
   const classes = `spine${thickness < ONE_LINE_BELOW ? ' spine--thin' : ''}`;
   const children = [el('span', { class: 'spine__title' }, book.title), book.emoji ? el('span', { class: 'spine__sticker', 'aria-hidden': 'true' }, book.emoji) : null];
-  const text = label || `${book.title}, ${fmt(book.pages)} sider`;
+  const text = label || `${book.title}, ${plural(book.pages, 'side', 'sider')}`;
   const node = onClick
     ? el('button', { type: 'button', class: classes, title: book.title, 'aria-label': text, onClick }, children)
     : el('span', { class: classes, title: book.title, role: 'img', 'aria-label': text }, children);
