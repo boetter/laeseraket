@@ -20,6 +20,23 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+// Det, siderne i et fejlet scenarie har set: fejl i konsollen, fejl i siden og kald, der ikke kom
+// igennem. Kun det seneste vises; resten tælles.
+const SHOWN = 30;
+const BROWSER_DOWN = /WebKit encountered an internal error/;
+
+function report(seen) {
+  if (!seen.length) return;
+  const shown = seen.slice(-SHOWN);
+  console.log(`      Det så siderne${seen.length > shown.length ? ` (de seneste ${shown.length} af ${seen.length})` : ''}:`);
+  for (const line of shown) console.log(`        ${line}`);
+  if (seen.some(line => BROWSER_DOWN.test(line))) {
+    console.log('      NB: "WebKit encountered an internal error" kommer fra browseren selv. Står den ved sidens egne');
+    console.log('      filer, er testbrowserens netværksproces gået ned (Playwrights WebKit på Linux gør det af og til),');
+    console.log('      og med den forsvandt sidens localStorage. Så siger fejlen ovenfor ikke noget om appen.');
+  }
+}
+
 async function main() {
   const filters = process.argv.slice(2);
   const files = fs.readdirSync(__dirname).filter(name => SCENARIO_FILE.test(name)).sort();
@@ -40,6 +57,7 @@ async function main() {
     const cleanups = [];
     const started = Date.now();
     let error = null;
+    helpers.takeSeen();
     try {
       await withTimeout(scenario.run({
         browser,
@@ -66,6 +84,7 @@ async function main() {
     if (error) {
       console.log(`FAIL  ${label}  (${seconds} s)`);
       console.log(`      ${String(error.stack || error).split('\n').join('\n      ')}`);
+      report(helpers.takeSeen());
     } else {
       console.log(`PASS  ${label}  (${seconds} s)`);
     }

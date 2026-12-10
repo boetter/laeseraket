@@ -66,6 +66,80 @@ const NETWORK_DOWN = [
   /WebKit encountered an internal error/, /Could not connect to/, /Connection terminated unexpectedly/, /Connection reset/, /Load failed/
 ];
 
+// Hvad siderne har set, siden løberen (run.cjs) sidst spurgte: fejl i konsollen, fejl i siden og
+// kald, der ikke kom igennem. Løberen viser det, når et scenarie fejler — så en fejl, der kun kommer
+// én gang ud af mange, forklarer sig selv.
+const SEEN_LIMIT = 400;
+const seen = [];
+let pagesOpened = 0;
+const note = line => {
+  seen.push(line);
+  if (seen.length > SEEN_LIMIT) seen.shift();
+};
+const takeSeen = () => {
+  pagesOpened = 0;
+  return seen.splice(0);
+};
+const pathOf = url => {
+  try {
+    const { pathname, search } = new URL(url);
+    return pathname + search;
+  } catch {
+    return url;
+  }
+};
+
+// Er siden færdig med at hente sine egne dele? Appen henter de tunge dele lidt efter, at siden er
+// kommet op: 3D-scenen, netop når forsiden har fået sit første billede med tal — altså dér, hvor et
+// scenarie har ventet på "synkroniseret" og nu genindlæser — og de øvrige visninger kort efter.
+// Rammer en genindlæsning sådan en bølge af hentninger, går netværksprocessen i Playwrights WebKit
+// (WPE på Linux) af og til ned, og med den forsvinder testkontekstens localStorage: siden kommer op
+// uden sine filer, eller slet ikke ("WebKit encountered an internal error"). Målt på S6 med en ny
+// browser hver gang: 8 af 50 runder fejlede; ingen af 100, når genindlæsningen venter her.
+// Målet er appens eget (isSafe i src/ui/update.js): de øvrige visninger er hentet (data-warm), og
+// 3D-scenens filer er ikke på vej (data-fetching) — heller ikke lige om lidt: så længe rejsen viser
+// "Raketten gør klar" uden at have sat scenens lag ind, er filerne ikke hentet endnu. En side, der
+// ikke er appen, eller hvor appen aldrig kom i gang, har intet at vente på.
+const SETTLE_LIMIT = 20_000;
+function isSettled() {
+  const root = document.documentElement;
+  if (!root.hasAttribute('data-started')) return true;
+  const journey = document.querySelector('#journey');
+  const sceneOnItsWay = Boolean(journey && journey.querySelector('.journey-loading') && !journey.querySelector('.journey-layer'));
+  return root.hasAttribute('data-warm') && !document.querySelector('[data-fetching]') && !sceneOnItsWay;
+}
+
+async function settle(page, name) {
+  try {
+    await page.waitForFunction(isSettled, null, { timeout: SETTLE_LIMIT, polling: POLLING });
+  } catch (error) {
+    // En side, der er lukket, på vej et andet sted hen eller aldrig bliver færdig, holder ikke
+    // scenariet tilbage; det står blot blandt det, siden har set.
+    if (/Timeout/i.test(String(error?.message))) note(`${name}: siden blev ikke færdig med at hente sine dele inden for ${SETTLE_LIMIT / 1000} s`);
+  }
+}
+
+// Hver side i et scenarie: det, den ser, skrives ned, og den genindlæses og sendes først videre,
+// når den er faldet til ro.
+function tend(page) {
+  pagesOpened += 1;
+  const name = `side ${pagesOpened}`;
+  page.on('console', message => {
+    if (message.type() === 'error') note(`${name}: konsol: ${message.text()}`);
+  });
+  page.on('pageerror', error => note(`${name}: fejl i siden: ${error.message}`));
+  page.on('requestfailed', request => note(`${name}: ${request.method()} ${pathOf(request.url())} kom ikke igennem: ${request.failure()?.errorText || 'ukendt årsag'}`));
+  const { reload, goto } = page;
+  page.reload = async (...args) => {
+    await settle(page, name);
+    return reload.apply(page, args);
+  };
+  page.goto = async (...args) => {
+    await settle(page, name);
+    return goto.apply(page, args);
+  };
+}
+
 /**
  * Ny browser-kontekst, hvor hver konsolfejl og pageerror registreres.
  * allow: regulære udtryk for fejl, som scenariet selv fremprovokerer (fx en 422 eller offline).
@@ -74,6 +148,8 @@ const NETWORK_DOWN = [
  */
 async function openPage(browser, { allow = [], viewport = { width: 1280, height: 900 }, reducedMotion = 'reduce', serviceWorkers = 'block' } = {}) {
   const context = await browser.newContext({ serviceWorkers, locale: 'da-DK', viewport, reducedMotion });
+  // Også de faner, et scenarie selv åbner i samme kontekst.
+  context.on('page', tend);
   const page = await context.newPage();
   const errors = [];
   page.on('console', message => {
@@ -190,6 +266,7 @@ module.exports = {
   readStorage,
   serverOperations,
   startServer,
+  takeSeen,
   waitFor,
   waitForSynced,
   waitForText,
