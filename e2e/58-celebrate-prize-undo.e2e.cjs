@@ -60,6 +60,8 @@ async function prizeWithUndo({ browser, helpers, cleanup, port, reducedMotion })
   assert.equal(cards(await partyLog(page)).length, 1, `${reducedMotion}: kortet én gang`);
   // Præmien er først fejret, når familien har lukket kortet (se S68 og S69).
   assert.equal((await stateOf(helpers, page)).celebrated.includes(100), false, 'præmien er ikke husket, mens kortet står');
+  // Esc lukker kortet, når gaven er pakket ud (se S68).
+  await page.locator('dialog.party-prize[open]:not(.party-fresh)').waitFor();
   await page.keyboard.press('Escape');
   await card.waitFor({ state: 'detached' });
   await helpers.waitUntil(async () => (await stateOf(helpers, page)).celebrated.includes(100), 'præmien blev aldrig husket, da kortet blev lukket');

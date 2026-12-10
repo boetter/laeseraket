@@ -8,8 +8,14 @@ const UI_KEY = 'familielaeseraket-ui-v1';
 
 async function watchParty(context) {
   await context.addInitScript(selector => {
-    const life = Number(sessionStorage.getItem('__partyLife') || 0) + 1;
-    sessionStorage.setItem('__partyLife', String(life));
+    // En ny fane er et øjeblik en tom side uden lager (about:blank): der er intet at følge.
+    let life;
+    try {
+      life = Number(sessionStorage.getItem('__partyLife') || 0) + 1;
+      sessionStorage.setItem('__partyLife', String(life));
+    } catch {
+      return;
+    }
     const logged = new WeakSet();
     new MutationObserver(() => {
       for (const node of document.querySelectorAll(selector)) {

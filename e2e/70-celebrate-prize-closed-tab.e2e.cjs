@@ -4,22 +4,9 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { partyLog, prefsOf, prizeEvents, stateOf, watchParty, watchPrize } = require('./party-watch.cjs');
-const { closePrize, nothingNew, prizeFamily, prizeStillOwed } = require('./party-steps.cjs');
+const { closePrize, nothingNew, openTab, prizeFamily, prizeStillOwed } = require('./party-steps.cjs');
 
 const TITLE = 'Den sidste bog';
-
-// En ny fane i samme browser: samme lager, egne fejl.
-async function openTab(context, helpers, server, total) {
-  const page = await context.newPage();
-  const errors = [];
-  page.on('console', message => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
-  page.on('pageerror', error => errors.push(`pageerror: ${error.message}`));
-  await page.goto(`${server.url}/?journey=2d`);
-  await helpers.waitForSynced(page);
-  await helpers.waitForTotal(page, total);
-  await page.locator('.party-layer').waitFor({ state: 'attached' });
-  return { page, assertNoErrors: () => assert.deepEqual(errors, [], `uventede fejl i browseren:\n${errors.join('\n')}`) };
-}
 
 // Bogen tager familien over 20.000; fanen lukkes, mens overskriften står. Bogen er nået frem til serveren.
 async function closeDuringHeadline({ browser, helpers, cleanup, port }) {

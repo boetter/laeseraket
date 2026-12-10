@@ -31,6 +31,10 @@ export const DURATIONS = { spotlight: 2800, badge: 4000, rank: 4000, goal: 8000,
 export const PRIZE_INTRO = 3200;
 // Låget ryger af gaven så længe efter, at kortet er rejst (skal passe med .party-gift__lid i css).
 const GIFT_OPENS = 1100;
+// Så længe efter, at kortet er rejst, lukker Esc det ikke: gaven skal nå at blive pakket ud (låget
+// er 0,8 s om at ryge af). Uden bevægelse står præmien der med det samme, og et sekund er nok.
+const CARD_GRACE = GIFT_OPENS + 800;
+const CARD_GRACE_CALM = 1000;
 const LEAVE = 260;
 const SPOT_LEAVE = 450;
 const NOTICE_ROOM = 12;
@@ -83,6 +87,7 @@ export function createCelebrations(ctx) {
   // Er noget trukket tilbage eller skrevet om, planlægges resten af køen forfra (replanQueue), så
   // det, der stadig skyldes, vises, som var det planlagt alene. En akt, der er vist, er fejret.
   function revise(state = ctx.state?.()) {
+    shownElsewhere();
     if (!state) return;
     const holding = achievementKeys(state);
     let changed = false;
@@ -111,6 +116,9 @@ export function createCelebrations(ctx) {
   // En anden fane på enheden (fx en, der lå i baggrunden) har vist en fest, der også står i kø her:
   // den har gemt et 'owed' uden aktens nøgler. Så er festen holdt, og den vises ikke to gange.
   // Har ingen anden fane skrevet siden, er det gemte vores eget, og intet røres.
+  // Kaldes, før køen ændres og gemmes (og før en akt vises): ellers ville en fane i baggrunden,
+  // der får en ny bedrift i kø, skrive den holdte fest tilbage i 'owed' — og præmiekortet, familien
+  // har lukket i en anden fane, kom igen.
   function shownElsewhere() {
     const stored = ctx.prefs?.get?.('owed');
     if (!stored || typeof stored !== 'object' || JSON.stringify(stored) === savedOwed) return;
@@ -129,6 +137,7 @@ export function createCelebrations(ctx) {
 
   function enqueue(acts, { local = true, delay = 0, fixed = false } = {}) {
     if (!Array.isArray(acts) || !acts.length) return;
+    shownElsewhere();
     queue.push(...withSpotlights(acts).map(act => ({ act, local, fixed })));
     const capped = capQueue(queue, MAX_QUEUE, entry => entry.act.kind);
     queue.splice(0, queue.length, ...capped);
@@ -150,7 +159,6 @@ export function createCelebrations(ctx) {
       return;
     }
     // Lige før en akt vises: er den allerede vist i en anden fane — og holder den stadig?
-    shownElsewhere();
     revise();
     const entry = queue.shift();
     if (!entry) {
@@ -244,6 +252,7 @@ export function createCelebrations(ctx) {
       if (!takeDown()) return;
       node.remove();
       current = null;
+      shownElsewhere();
       queue.unshift(entry);
       saveOwed();
       next();
@@ -346,6 +355,7 @@ export function createCelebrations(ctx) {
       suspend: () => {
         if (!takeDown()) return;
         current = null;
+        shownElsewhere();
         queue.unshift(entry);
         saveOwed();
         next();
@@ -375,6 +385,9 @@ export function createCelebrations(ctx) {
         finished();
       }
     });
+    // Kortet er lige rejst: Esc lukker det først, når gaven er pakket ud (se tastelytteren nedenfor).
+    card.dialog.classList.add('party-fresh');
+    setTimeout(() => card.dialog.classList.remove('party-fresh'), calm() ? CARD_GRACE_CALM : CARD_GRACE);
     // Lyden kommer fra appens egen fx (den kender "slå lyd fra"); dette lærred laver kun konfetti.
     const inner = createFx({ canvas: card.canvas, isMuted: () => true, reducedMotion: calm });
     // Konfettien springer ud, idet låget på gaven ryger af (se .party-gift__lid i css).
@@ -384,9 +397,16 @@ export function createCelebrations(ctx) {
   // Esc fjerner den aktuelle fejring — men lukker et åbent ark, er det arkets tur. Tager en fejring
   // tasten, gør den intet andet på siden (fanges derfor først af alle). Og det, tasten udløser, sker
   // først, når tastetrykket er helt overstået: ellers ville det samme tryk lukke præmiekortet, som
-  // Esc lige har sprunget frem til. Først et nyt tryk lukker kortet, som enhver anden dialog.
+  // Esc lige har sprunget frem til. Først et nyt tryk lukker kortet, som enhver anden dialog — og
+  // først, når kortet har stået et øjeblik: et barn, der trykker Esc to gange under overskriften,
+  // må ikke lukke præmien, før nogen har set, hvad den er ("Luk" virker med det samme).
   window.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || !current) return;
+    if (document.querySelector('dialog.party-prize.party-fresh[open]')) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     // En holdt tast er ikke et nyt tryk.
     if (event.repeat && document.querySelector('dialog.party-prize[open]')) {
       event.preventDefault();

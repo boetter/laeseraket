@@ -67,6 +67,19 @@ async function prizeFamily(helpers, port) {
   return server;
 }
 
+// En ny fane i samme browser: samme lager, egne fejl.
+async function openTab(context, helpers, server, total) {
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
+  page.on('pageerror', error => errors.push(`pageerror: ${error.message}`));
+  await page.goto(`${server.url}/?journey=2d`);
+  await helpers.waitForSynced(page);
+  await helpers.waitForTotal(page, total);
+  await page.locator('.party-layer').waitFor({ state: 'attached' });
+  return { page, assertNoErrors: () => assert.deepEqual(errors, [], `uventede fejl i browseren:\n${errors.join('\n')}`) };
+}
+
 // Præmiekortet lukkes med "Luk", og præmien er fejret: den gamle udgave får 100 i state.celebrated,
 // og enheden skylder den ikke længere.
 async function closePrize(helpers, page) {
@@ -83,4 +96,4 @@ async function prizeStillOwed(helpers, page, label) {
   assert.equal((await stateOf(helpers, page)).celebrated.includes(100), false, `${label}: 100 er ikke skrevet endnu`);
 }
 
-module.exports = { closePrize, drain, editPages, nothingNew, prizeFamily, prizeStillOwed, shownSince, trashFromLog, undoInNotice };
+module.exports = { closePrize, drain, editPages, nothingNew, openTab, prizeFamily, prizeStillOwed, shownSince, trashFromLog, undoInNotice };

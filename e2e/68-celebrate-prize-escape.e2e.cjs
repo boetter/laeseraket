@@ -1,6 +1,8 @@
 // S68: Familien runder 20.000 sider, og et barn trykker Esc, mens "MÅLET ER NÅET!" står: Esc springer
 // frem til præmiekortet — og kortet bliver stående. Det samme tryk lukker det ikke igen (før lukkede
 // tastens egen standardhandling den nye dialog efter et par millisekunder, og præmien var tabt).
+// Heller ikke et dobbelttryk, eller et tryk lige når kortet har rejst sig, lukker det: først når
+// gaven er pakket ud, lukker Esc kortet som enhver anden dialog.
 // Først når familien lukker kortet, er præmien fejret: 100 i state.celebrated, intet skyldes, og en
 // genindlæsning viser intet. Med og uden bevægelse.
 const assert = require('node:assert/strict');
@@ -30,12 +32,16 @@ async function escapeToPrize({ browser, helpers, cleanup, port, reducedMotion })
     window.__keys = [];
     addEventListener('keydown', event => window.__keys.push(event.key));
   });
+  // Et barn trykker to gange lige efter hinanden …
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   // Kortet åbner — og står stadig, når familien trykker på det bagefter (og med bevægelse: når
   // låget er sprunget af gaven, lang tid efter tastetrykket).
   const card = page.locator('dialog.party-prize[open]');
   await card.waitFor();
+  // … og en gang til, lige når kortet står der: gaven er ikke pakket ud endnu.
+  await page.keyboard.press('Escape');
   await page.locator('.party-headline').waitFor({ state: 'detached' });
   if (reducedMotion !== 'reduce') await helpers.waitFor(page, () => window.__prizeEvents.includes('lid'));
   await card.getByRole('button', { name: 'Fejr videre 🎉' }).click();
@@ -46,7 +52,8 @@ async function escapeToPrize({ browser, helpers, cleanup, port, reducedMotion })
   // Så længe kortet står, er præmien ikke fejret.
   await prizeStillOwed(helpers, page, reducedMotion);
 
-  // Et nyt tryk på Esc lukker kortet som enhver anden dialog: nu er præmien fejret.
+  // Når gaven er pakket ud, lukker et nyt tryk på Esc kortet som enhver anden dialog: nu er præmien fejret.
+  await page.locator('dialog.party-prize[open]:not(.party-fresh)').waitFor();
   await page.keyboard.press('Escape');
   await card.waitFor({ state: 'detached' });
   assert.deepEqual(await page.evaluate(() => window.__keys), ['Escape'], 'dialogens Esc er en almindelig tast');

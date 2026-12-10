@@ -123,6 +123,8 @@ async function prize(browser, server, helpers, cleanup) {
   // "Fejr videre" holder kortet fremme.
   await page.keyboard.press('Enter');
   assert.equal(await dialog.count(), 1);
+  // Esc lukker kortet, når gaven er pakket ud (se S68).
+  await page.locator('dialog.party-prize[open]:not(.party-fresh)').waitFor();
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached', timeout: 3_000 });
   assert.equal(await page.evaluate(() => document.activeElement?.closest('#bench') !== null), true, 'fokus kommer tilbage');
